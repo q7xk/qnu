@@ -1,5 +1,14 @@
 NAME := qnu
 ARCH ?= x86_64
+ifeq ($(ARCH),amd64)
+override ARCH := x86_64
+endif
+ifeq ($(ARCH),arm64)
+override ARCH := aarch64
+endif
+ifeq ($(ARCH),riscv)
+override ARCH := riscv64
+endif
 BUILD_DIR := build/$(ARCH)
 KERNEL := $(BUILD_DIR)/$(NAME).elf
 ISO := $(BUILD_DIR)/$(NAME).iso
@@ -35,6 +44,54 @@ else ifeq ($(ARCH),riscv64)
   ASM_SRCS :=
   S_SRCS := $(shell find kernel/arch/riscv64 -name '*.S')
   ARCH_C_SRCS := $(shell find kernel/arch/riscv64 -name '*.c')
+else ifeq ($(ARCH),x86)
+  CFLAGS_ARCH := -target i386-unknown-none -m32 -fno-pic
+  TARGET_RUST := i386-unknown-none
+  TARGET_ZIG := -target i386-freestanding
+  LDFLAGS := -nostdlib -static -m elf_i386 -T linker/linker-x86.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/x86 -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/x86 -name '*.c')
+else ifeq ($(ARCH),arm)
+  CFLAGS_ARCH := -target armv7a-none-eabi -mfloat-abi=soft -mcpu=cortex-a15
+  TARGET_RUST := armv7a-none-eabi
+  TARGET_ZIG := -target arm-freestanding -mcpu=cortex_a15
+  LDFLAGS := -nostdlib -static -m armelf -T linker/linker-arm.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/arm -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/arm -name '*.c')
+else ifeq ($(ARCH),powerpc)
+  CFLAGS_ARCH := -target powerpc-unknown-none
+  TARGET_RUST := powerpc-unknown-linux-gnu
+  TARGET_ZIG := -target powerpc-freestanding
+  LDFLAGS := -nostdlib -static -m elf32ppc -T linker/linker-powerpc.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/powerpc -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/powerpc -name '*.c')
+else ifeq ($(ARCH),power)
+  CFLAGS_ARCH := -target powerpc64-unknown-none
+  TARGET_RUST := powerpc64-unknown-linux-gnu
+  TARGET_ZIG := -target powerpc64-freestanding
+  LDFLAGS := -nostdlib -static -m elf64ppc -T linker/linker-power.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/power -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/power -name '*.c')
+else ifeq ($(ARCH),sparc)
+  CFLAGS_ARCH := -target sparc-unknown-none
+  TARGET_RUST := sparc-unknown-linux-gnu
+  TARGET_ZIG := -target sparc-freestanding
+  LDFLAGS := -nostdlib -static -m elf32_sparc -T linker/linker-sparc.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/sparc -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/sparc -name '*.c')
+else ifeq ($(ARCH),mips)
+  CFLAGS_ARCH := -target mips-unknown-none
+  TARGET_RUST := mips-unknown-linux-gnu
+  TARGET_ZIG := -target mips-freestanding
+  LDFLAGS := -nostdlib -static -m elf32btsmip -T linker/linker-mips.ld
+  ASM_SRCS :=
+  S_SRCS := $(shell find kernel/arch/mips -name '*.S')
+  ARCH_C_SRCS := $(shell find kernel/arch/mips -name '*.c')
 else
   $(error Unsupported ARCH=$(ARCH))
 endif
