@@ -91,7 +91,7 @@ static void run_cmd(const char *cmd) {
     else if (streq(a,"ticks")) { extern u64 pit_get_ticks(void); log_printf("ticks=%lu sched=%lu\n", pit_get_ticks(), sched_get_ticks()); }
     else if (streq(a,"reboot")) { log_write("Rebooting...\n"); struct {u16 l;u64 b;} __attribute__((packed)) idtr={0,0}; __asm__ volatile("lidt %0; int $0x03"::"m"(idtr)); }
     else if (streq(a,"clear")) { log_write("\n"); }
-    else if (streq(a,"exec")) { if(*p1){ int rc=proc_exec(r1,NULL); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
+    else if (streq(a,"exec")) { if(*p1){ /* parse simple argv */ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; /* first token already p1; parse rest */ exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; char *a=(char*)kmalloc(32); int k=0; while(tmp[k]&&k<31){a[k]=tmp[k];k++;} a[k]=0; exec_argv[ai++]=a; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
     else if (streq(a,"version")) { log_write("QNU Kernel 0.0.9\n"); }
     else if (len>0) { log_printf("sh: command not found: %s\n", a); }
 }

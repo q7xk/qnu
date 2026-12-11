@@ -1,9 +1,2 @@
 #include "../lib/syscall.h"
-static int sl(const char*s){int n=0;while(s[n])n++;return n;}
-int main(int argc,char**argv){
-    (void)argc;(void)argv;
-    /* no argv setup yet; just print placeholder */
-    const char m[]="echo: argv not wired yet\n";
-    write(1,m,sizeof(m)-1);
-    return 0;
-}
+int main(int argc,char**argv){ for(int i=1;i<argc;i++){ int l=0; while(argv[i][l]) l++; write(1,argv[i],l); if(i+1<argc) write(1," ",1); } write(1,"\n",1); return 0; }
