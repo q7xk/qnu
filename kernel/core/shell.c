@@ -19,7 +19,6 @@ static char cwd[128] = "/";
 
 static int streq(const char *a,const char*b){while(*a&&*b){if(*a!=*b)return 0;a++;b++;}return *a==*b;}
 static int starts(const char *s,const char*p){while(*p){if(*s++!=*p++)return 0;}return 1;}
-static int slen(const char*s){int n=0;while(s[n])n++;return n;}
 static void scp(char*d,const char*s,int m){int i=0;for(;s[i]&&i<m-1;i++)d[i]=s[i];d[i]=0;}
 static const char *arg1(const char *cmd){ while(*cmd && *cmd!=' ') cmd++; while(*cmd==' ') cmd++; return cmd; }
 static void next_arg(const char **p, char *out, int m){ int i=0; while(**p==' ') (*p)++; while(**p && **p!=' ' && i<m-1) out[i++]=*(*p)++; out[i]=0; }
