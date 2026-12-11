@@ -59,7 +59,6 @@ void heap_init(void) {
 
 void *kmalloc(size_t size) {
     if (size == 0) return NULL;
-    for (int i=0;i<6;i++) if (size <= slab_sizes[i]) return slab_alloc(&slabs[i]);
     size = (size + 15) & ~((size_t)15);
     block_t *cur = head;
     while (cur) {

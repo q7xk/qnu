@@ -71,7 +71,10 @@ int proc_exec(const char *path, char *const argv[]){
     u64 cr3 = vmm_new_address_space(); if(!cr3){ p->state=PROC_UNUSED; return -1; } p->cr3=cr3;
     u64 *pml4_root = (u64*)(cr3 + boot_info_get()->hhdm_offset);
     u64 entry=0;
-    if(!elf_load(f->data,f->size,&entry,pml4_root)){ p->state=PROC_UNUSED; return -1; }
+    u64 old_cr3=vmm_get_pml4();
+    vmm_switch(p->cr3);
+    if(!elf_load(f->data,f->size,&entry,pml4_root)){ vmm_switch(old_cr3); p->state=PROC_UNUSED; return -1; }
+    vmm_switch(p->cr3);
     u64 ustack_top=0x00007FFFFFFFE000ULL; u64 hhdm=boot_info_get()->hhdm_offset;
     for(int i=0;i<16;i++){ void*pg=pmm_alloc_page(); if(!pg){p->state=PROC_UNUSED;return -1;} vmm_map_to(pml4_root, ustack_top-(u64)(i+1)*0x1000,(u64)pg-hhdm,0x7); }
     int argc=0; if(argv){ while(argv[argc]) argc++; } if(argc==0){ argc=1; } if(argc>31) argc=31;
@@ -83,7 +86,7 @@ int proc_exec(const char *path, char *const argv[]){
     p->entry=entry; p->user_rsp=sp;
     p->brk_base=0x0000000040000000ULL; p->brk=p->brk_base;
     u8 *kstack=(u8*)kmalloc(16384); if(!kstack){p->state=PROC_UNUSED;return -1;} p->kernel_rsp=((u64)kstack+16384)&~0xFULL;
-    p->state=PROC_RUNNING; current=p; u64 old_cr3=vmm_get_pml4(); tss_set_rsp0(p->kernel_rsp); syscall_set_kernel_rsp(p->kernel_rsp); vmm_switch(p->cr3);
+    p->state=PROC_RUNNING; current=p; tss_set_rsp0(p->kernel_rsp); syscall_set_kernel_rsp(p->kernel_rsp); vmm_switch(p->cr3);
     enter_user(entry,p->user_rsp); vmm_switch(old_cr3); if(current==p && p->state==PROC_RUNNING) p->state=PROC_ZOMBIE; current=NULL; return p->exit_code;
 }
 int proc_fork(void){ return -38; /* ENOSYS - needs preemptive user scheduling */ }

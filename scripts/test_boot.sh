@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 make -j4 ARCH=x86_64
 make ARCH=x86_64 build/x86_64/qnu.img
-LIBS=$(find /tmp/opencode/qnu-tools/extract -name '*.so*' -type f -exec dirname {} \; | sort -u | tr '\n' ':')
+LIBS=$(find /tmp/opencode/qnu-tools/extract -name '*.so*' -type f -exec dirname {} \; 2>/dev/null | sort -u | tr '\n' ':' || true)
 QEMU=${QEMU:-/tmp/opencode/qnu-tools/extract/qemu/usr/bin/qemu-system-x86_64}
 OVMF=${OVMF:-/tmp/opencode/qnu-tools/extract/ovmf/usr/share/edk2/x64/OVMF_CODE.4m.fd}
 OVMF_VARS=${OVMF_VARS:-/tmp/opencode/qnu-tools/extract/ovmf/usr/share/edk2/x64/OVMF_VARS.4m.fd}
