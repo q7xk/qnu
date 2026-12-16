@@ -183,6 +183,9 @@ unsafe fn ahci_rw(
     (*cmdtbl).fis[12] = (count & 0xFF) as u8;
     (*cmdtbl).fis[13] = ((count >> 8) & 0xFF) as u8;
 
+    if count == 0 {
+        return 0;
+    }
     let bytes = count * 512;
     let data_phys = (dma as u64).wrapping_sub(HHDM);
     (*cmdtbl).prdt[0].dba = data_phys as u32;
