@@ -1,136 +1,246 @@
 #include <qnu/sched.h>
 #include <qnu/mm.h>
 #include <qnu/log.h>
-#include <qnu/panic.h>
+#include <qnu/proc.h>
 
 #define MAX_TASKS 32
 #define STACK_SIZE 16384
 
 typedef struct task {
-    u64 rsp;
-    u64 stack_base;
     task_state_t state;
+    u64 rsp;                /* kernel-stack pointer to the saved register frame */
+    u64 kernel_stack_top;   /* TSS.RSP0 while this task runs */
+    u64 cr3;
+    bool user;
+    struct proc *proc;
     u64 wake_tick;
     char name[32];
     struct task *next;
 } task_t;
 
-static task_t *current;
-static task_t *ready_queue;
 static task_t tasks[MAX_TASKS];
+static task_t *current;
 static int task_count;
-static bool sched_enabled = false;
-static volatile u64 sched_ticks = 0;
+static bool started;
+static volatile u64 sched_ticks;
 
-extern void context_switch(u64 *old_rsp, u64 new_rsp);
+volatile bool sched_need_switch;
+u64 sched_kernel_rsp0;
+
+extern void tss_set_rsp0(u64 rsp0);
+extern void sched_jump_to_task(u64 frame_rsp);
 extern u64 pit_get_ticks(void);
-void sched_yield(void);
 
-static void task_trampoline(void) {
-    void (*entry)(void*);
-    void *arg;
-    __asm__ volatile ("mov %%r12, %0" : "=r"(entry));
-    __asm__ volatile ("mov %%r13, %0" : "=r"(arg));
-    __asm__ volatile ("sti");
-    entry(arg);
-    current->state = TASK_DEAD;
-    sched_yield();
-    for (;;) { __asm__ volatile ("hlt"); }
+void task_frame_init(task_frame_t *f, u64 rip, u64 rsp, bool user, u64 arg0) {
+    __builtin_memset(f, 0, sizeof(*f));
+    f->rax = arg0;
+    f->rip = rip;
+    f->rsp = rsp;
+    f->cs = user ? QNU_FRAME_USER_CS : QNU_FRAME_KERNEL_CS;
+    f->ss = user ? QNU_FRAME_USER_SS : QNU_FRAME_KERNEL_SS;
+    f->rflags = QNU_FRAME_IF;
 }
 
-void sched_init(void) {
-    for (int i = 0; i < MAX_TASKS; i++) { tasks[i].state = TASK_DEAD; tasks[i].next = NULL; tasks[i].wake_tick=0; }
-    task_count = 0;
-    current = &tasks[0];
-    current->state = TASK_RUNNING;
-    current->stack_base = 0;
-    current->rsp = 0;
-    current->wake_tick = 0;
-    const char *n = "kmain";
-    for (int i = 0; i < 31 && n[i]; i++) current->name[i] = n[i];
-    current->name[31] = 0;
-    current->next = current;
-    ready_queue = current;
-    task_count = 1;
-    sched_enabled = true;
-    log_ok("Scheduler initialized");
+static void task_enqueue(task_t *t) {
+    if (!current) { current = t; t->next = t; }
+    else { t->next = current->next; current->next = t; }
 }
 
-int sched_create_kernel_thread(const char *name, void (*entry)(void*), void *arg) {
+static int task_alloc(const char *name, struct proc *p, u64 cr3, bool user) {
     int idx = -1;
-    for (int i = 1; i < MAX_TASKS; i++) if (tasks[i].state == TASK_DEAD) { idx = i; break; }
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (tasks[i].state == TASK_DEAD) { idx = i; break; }
+    }
     if (idx < 0) return -1;
-    task_t *t = &tasks[idx];
+
     u8 *stack = (u8 *)kmalloc(STACK_SIZE);
     if (!stack) return -1;
-    t->stack_base = (u64)stack;
-    u64 sp = ((u64)stack + STACK_SIZE) & ~0xFULL;
-    sp -= 8; *(u64*)sp = (u64)task_trampoline;
-    sp -= 8; *(u64*)sp = 0;
-    sp -= 8; *(u64*)sp = 0;
-    sp -= 8; *(u64*)sp = (u64)entry;
-    sp -= 8; *(u64*)sp = (u64)arg;
-    sp -= 8; *(u64*)sp = 0;
-    sp -= 8; *(u64*)sp = 0;
-    t->rsp = sp;
-    t->state = TASK_READY;
+
+    task_t *t = &tasks[idx];
+    t->kernel_stack_top = ((u64)stack + STACK_SIZE) & ~0xFULL;
+    t->rsp = t->kernel_stack_top - sizeof(task_frame_t);
+    t->cr3 = cr3;
+    t->user = user;
+    t->proc = p;
     t->wake_tick = 0;
     for (int i = 0; i < 31 && name[i]; i++) t->name[i] = name[i];
     t->name[31] = 0;
-    t->next = current->next;
-    current->next = t;
+    task_frame_init((task_frame_t *)t->rsp, 0, t->kernel_stack_top, user, 0);
+    t->state = TASK_READY;
+    task_enqueue(t);
     task_count++;
     return idx;
 }
 
-static void wake_sleepers(void) {
+/* Kernel threads are entered through the same iretq frame as user tasks. */
+static void kernel_task_trampoline(void *arg, void (*entry)(void *)) {
+    entry(arg);
+    if (current) current->state = TASK_DEAD;
+    sched_need_switch = true;
+    for (;;) __asm__ volatile("hlt");
+}
+
+void sched_init(void) {
+    for (int i = 0; i < MAX_TASKS; i++) {
+        tasks[i].state = TASK_DEAD;
+        tasks[i].next = NULL;
+        tasks[i].proc = NULL;
+    }
+    current = NULL;
+    task_count = 0;
+    started = false;
+    sched_ticks = 0;
+    sched_need_switch = false;
+    sched_kernel_rsp0 = 0;
+    log_ok("Scheduler initialized");
+}
+
+int sched_create_kernel_thread(const char *name, void (*entry)(void *), void *arg) {
+    int slot = task_alloc(name, proc_kernel(), vmm_get_pml4(), false);
+    if (slot < 0) return -1;
+    task_frame_t *f = (task_frame_t *)tasks[slot].rsp;
+    f->rip = (u64)&kernel_task_trampoline;
+    f->rdi = (u64)arg;
+    f->rsi = (u64)entry;
+    return slot;
+}
+
+int sched_create_user_task(struct proc *p, u64 cr3) {
+    if (!p) return -1;
+    int slot = task_alloc(p->name, p, cr3, true);
+    if (slot >= 0) p->task_slot = slot;
+    return slot;
+}
+
+task_frame_t *sched_task_frame(int slot) {
+    if (slot < 0 || slot >= MAX_TASKS) return NULL;
+    return (task_frame_t *)tasks[slot].rsp;
+}
+
+void sched_free_task(int slot) {
+    if (slot < 0 || slot >= MAX_TASKS) return;
+    task_t *t = &tasks[slot];
+    if (t->kernel_stack_top) kfree((void *)(t->kernel_stack_top - STACK_SIZE));
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (tasks[i].next == t) tasks[i].next = t->next;
+    }
+    t->state = TASK_DEAD;
+    t->proc = NULL;
+    t->rsp = 0;
+    t->kernel_stack_top = 0;
+    if (task_count) task_count--;
+}
+
+void sched_start(void) {
+    if (!current) return;
+    started = true;
+    current->state = TASK_RUNNING;
+    sched_kernel_rsp0 = current->kernel_stack_top;
+    tss_set_rsp0(current->kernel_stack_top);
+    vmm_switch(current->cr3);
+    proc_set_current(current->proc);
+    sched_need_switch = false;
+    sched_jump_to_task(current->rsp);
+}
+
+void sched_tick(void) {
+    sched_ticks++;
     u64 now = pit_get_ticks();
     for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].state == TASK_SLEEPING && now >= tasks[i].wake_tick) tasks[i].state = TASK_READY;
+        if (tasks[i].state == TASK_SLEEPING && tasks[i].wake_tick != 0 && now >= tasks[i].wake_tick)
+            tasks[i].state = TASK_READY;
     }
+    sched_need_switch = true;
+}
+
+void sched_request_switch(void) { sched_need_switch = true; }
+
+void sched_yield(void) {
+    if (current && current->state == TASK_RUNNING) current->state = TASK_READY;
+    sched_need_switch = true;
 }
 
 void sched_sleep(u64 ms) {
-    if (!sched_enabled || !current) return;
+    if (!current) return;
     u64 ticks = ms / 10;
     if (ticks == 0) ticks = 1;
     current->wake_tick = pit_get_ticks() + ticks;
     current->state = TASK_SLEEPING;
-    sched_yield();
+    sched_need_switch = true;
 }
 
-void sched_yield(void) {
-    if (!sched_enabled || !current) return;
-    wake_sleepers();
-    task_t *next = current->next;
-    for (int i = 0; i < MAX_TASKS + 1 && next; i++) {
+void sched_block_current(u64 wake_tick) {
+    if (!current) return;
+    current->state = TASK_SLEEPING;
+    current->wake_tick = wake_tick;
+    sched_need_switch = true;
+}
+
+void sched_task_exit(void) {
+    if (current) current->state = TASK_DEAD;
+    sched_need_switch = true;
+}
+
+void sched_wake_proc(struct proc *p) {
+    if (!p) return;
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (tasks[i].proc == p && tasks[i].state == TASK_SLEEPING) {
+            tasks[i].state = TASK_READY;
+            tasks[i].wake_tick = 0;
+            sched_need_switch = true;
+        }
+    }
+}
+
+struct proc *sched_current_proc(void) {
+    if (!current) return proc_kernel();
+    return current->proc ? current->proc : proc_kernel();
+}
+
+u64 sched_current_rsp(void) { return current ? current->rsp : 0; }
+void sched_set_current_rsp(u64 rsp) { if (current) current->rsp = rsp; }
+u64 sched_get_ticks(void) { return sched_ticks; }
+
+u64 sched_switch_from_interrupt(u64 current_rsp) {
+    /* kmain has not handed control to a task yet; never switch it out. */
+    if (!started || !current) return current_rsp;
+    current->rsp = current_rsp;
+
+    if (current->user && current->proc && current->proc->pid > 0)
+        proc_check_signals((void *)current_rsp);
+
+    if (!sched_need_switch && current->state == TASK_RUNNING) return current_rsp;
+
+    task_t *prev = current;
+    task_t *next = prev->next;
+    for (int i = 0; i <= MAX_TASKS && next; i++) {
         if (next->state == TASK_READY || next->state == TASK_RUNNING) break;
         next = next->next;
     }
-    if (!next || next == current) return;
-    if (current->state == TASK_RUNNING) current->state = TASK_READY;
-    next->state = TASK_RUNNING;
-    task_t *prev = current;
-    current = next;
-    context_switch(&prev->rsp, next->rsp);
-}
+    if (!next) next = prev;
 
-void sched_tick(void) {
-    if (!sched_enabled) return;
-    sched_ticks++;
-    wake_sleepers();
-    sched_yield();
+    if (next != prev) {
+        if (prev->state == TASK_RUNNING) prev->state = TASK_READY;
+        next->state = TASK_RUNNING;
+        current = next;
+        sched_kernel_rsp0 = next->kernel_stack_top;
+        tss_set_rsp0(next->kernel_stack_top);
+        vmm_switch(next->cr3);
+        proc_set_current(next->proc ? next->proc : proc_kernel());
+    }
+    sched_need_switch = false;
+    return current->rsp;
 }
-
-u64 sched_get_ticks(void) { return sched_ticks; }
 
 void sched_ps(void) {
-    log_write("PID STATE   WAKE      NAME\n");
-    for (int i=0;i<MAX_TASKS;i++) {
-        if (tasks[i].state == TASK_DEAD && i!=0) continue;
-        const char *st = tasks[i].state==TASK_RUNNING?"RUN":tasks[i].state==TASK_READY?"READY":tasks[i].state==TASK_SLEEPING?"SLEEP":"DEAD";
-        log_printf("%d   %s  %lu  %s%s\n", i, st, tasks[i].wake_tick, tasks[i].name, (&tasks[i]==current)?" *":"");
+    log_write("SLOT STATE   PID NAME\n");
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (tasks[i].state == TASK_DEAD) continue;
+        const char *st = tasks[i].state == TASK_RUNNING ? "RUN" :
+                         tasks[i].state == TASK_READY ? "READY" :
+                         tasks[i].state == TASK_SLEEPING ? "SLEEP" : "DEAD";
+        int pid = tasks[i].proc ? tasks[i].proc->pid : 0;
+        log_printf("%d    %s  %d   %s%s\n", i, st, pid, tasks[i].name,
+                   &tasks[i] == current ? " *" : "");
     }
 }
-
-void sched_start(void) { }

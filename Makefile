@@ -25,7 +25,7 @@ ifeq ($(ARCH),x86_64)
   TARGET_RUST := x86_64-unknown-none
   TARGET_ZIG := -target x86_64-freestanding -mcmodel=kernel
   LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker/linker.ld
-  ASM_SRCS := $(shell find kernel/arch/x86_64 -name '*.asm')
+  ASM_SRCS := $(shell find kernel/arch/x86_64 -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/x86_64 -name '*.c')
   S_SRCS :=
 else ifeq ($(ARCH),aarch64)
@@ -34,7 +34,7 @@ else ifeq ($(ARCH),aarch64)
   TARGET_ZIG := -target aarch64-freestanding -mcmodel=large
   LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker/linker-aarch64.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/aarch64 -name '*.S')
+  S_SRCS := $(shell find kernel/arch/aarch64 -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/aarch64 -name '*.c')
 else ifeq ($(ARCH),riscv64)
   CFLAGS_ARCH := -target riscv64-unknown-none -march=rv64gc -mabi=lp64d -mcmodel=medany
@@ -42,7 +42,7 @@ else ifeq ($(ARCH),riscv64)
   TARGET_ZIG := -target riscv64-freestanding -mcmodel=medany
   LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker/linker-riscv64.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/riscv64 -name '*.S')
+  S_SRCS := $(shell find kernel/arch/riscv64 -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/riscv64 -name '*.c')
 else ifeq ($(ARCH),x86)
   CFLAGS_ARCH := -target i386-unknown-none -m32 -fno-pic
@@ -50,7 +50,7 @@ else ifeq ($(ARCH),x86)
   TARGET_ZIG := -target i386-freestanding
   LDFLAGS := -nostdlib -static -m elf_i386 -T linker/linker-x86.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/x86 -name '*.S')
+  S_SRCS := $(shell find kernel/arch/x86 -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/x86 -name '*.c')
 else ifeq ($(ARCH),arm)
   CFLAGS_ARCH := -target armv7a-none-eabi -mfloat-abi=soft -mcpu=cortex-a15
@@ -58,7 +58,7 @@ else ifeq ($(ARCH),arm)
   TARGET_ZIG := -target arm-freestanding -mcpu=cortex_a15
   LDFLAGS := -nostdlib -static -m armelf -T linker/linker-arm.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/arm -name '*.S')
+  S_SRCS := $(shell find kernel/arch/arm -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/arm -name '*.c')
 else ifeq ($(ARCH),powerpc)
   CFLAGS_ARCH := -target powerpc-unknown-none
@@ -66,7 +66,7 @@ else ifeq ($(ARCH),powerpc)
   TARGET_ZIG := -target powerpc-freestanding
   LDFLAGS := -nostdlib -static -m elf32ppc -T linker/linker-powerpc.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/powerpc -name '*.S')
+  S_SRCS := $(shell find kernel/arch/powerpc -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/powerpc -name '*.c')
 else ifeq ($(ARCH),power)
   CFLAGS_ARCH := -target powerpc64-unknown-none
@@ -74,7 +74,7 @@ else ifeq ($(ARCH),power)
   TARGET_ZIG := -target powerpc64-freestanding
   LDFLAGS := -nostdlib -static -m elf64ppc -T linker/linker-power.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/power -name '*.S')
+  S_SRCS := $(shell find kernel/arch/power -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/power -name '*.c')
 else ifeq ($(ARCH),sparc)
   CFLAGS_ARCH := -target sparc-unknown-none
@@ -82,7 +82,7 @@ else ifeq ($(ARCH),sparc)
   TARGET_ZIG := -target sparc-freestanding
   LDFLAGS := -nostdlib -static -m elf32_sparc -T linker/linker-sparc.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/sparc -name '*.S')
+  S_SRCS := $(shell find kernel/arch/sparc -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/sparc -name '*.c')
 else ifeq ($(ARCH),mips)
   CFLAGS_ARCH := -target mips-unknown-none
@@ -90,7 +90,7 @@ else ifeq ($(ARCH),mips)
   TARGET_ZIG := -target mips-freestanding
   LDFLAGS := -nostdlib -static -m elf32btsmip -T linker/linker-mips.ld
   ASM_SRCS :=
-  S_SRCS := $(shell find kernel/arch/mips -name '*.S')
+  S_SRCS := $(shell find kernel/arch/mips -name '*.zig')
   ARCH_C_SRCS := $(shell find kernel/arch/mips -name '*.c')
 else
   $(error Unsupported ARCH=$(ARCH))
@@ -107,8 +107,8 @@ else
   C_SRCS := $(ARCH_C_SRCS)
 endif
 C_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SRCS))
-ASM_OBJS := $(patsubst %.asm,$(BUILD_DIR)/%.o,$(ASM_SRCS))
-S_OBJS := $(patsubst %.S,$(BUILD_DIR)/%.o,$(S_SRCS))
+ASM_OBJS := $(patsubst %.zig,$(BUILD_DIR)/%.o,$(ASM_SRCS))
+S_OBJS := $(patsubst %.zig,$(BUILD_DIR)/%.o,$(S_SRCS))
 RUST_LIB := $(BUILD_DIR)/rust/libqnu_rust.a
 ZIG_OBJ := $(BUILD_DIR)/zig/init.o
 
@@ -123,13 +123,9 @@ $(BUILD_DIR)/%.o: %.c | dirs
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.o: %.asm | dirs
+$(BUILD_DIR)/%.o: %.zig | dirs
 	@mkdir -p $(dir $@)
-	$(NASM) -f elf64 $< -o $@
-
-$(BUILD_DIR)/%.o: %.S | dirs
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(ZIG) build-obj $< $(TARGET_ZIG) -O ReleaseSmall -femit-bin=$@
 
 $(RUST_LIB): kernel/rust/src/lib.rs | dirs
 	@mkdir -p $(dir $@)

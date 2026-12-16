@@ -1,109 +1,313 @@
 #include <qnu/proc.h>
+#include <qnu/sched.h>
+#include <qnu/frame.h>
 #include <qnu/elf.h>
 #include <qnu/mm.h>
 #include <qnu/log.h>
-#include <qnu/sched.h>
 #include <qnu/boot.h>
+#include <qnu/uaccess.h>
 
 static proc_t procs[MAX_PROC];
-static proc_t *current = NULL;
+static proc_t *current;
 static int next_pid = 1;
-extern void syscall_set_kernel_rsp(u64 rsp);
-extern void enter_user(u64 rip, u64 rsp);
-extern void tss_set_rsp0(u64 rsp0);
+
+/* mov rax, 15 ; syscall  -> rt_sigreturn restores the saved frame. */
+static const u8 sig_trampoline[] = {
+    0x48, 0xC7, 0xC0, 0x0F, 0x00, 0x00, 0x00, 0x0F, 0x05
+};
+
+static inline u64 hhdm(void) { return boot_info_get()->hhdm_offset; }
+
+static bool fatal_signal(int sig) {
+    switch (sig) {
+        case 1: case 2: case 3: case 4: case 6: case 8: case 9:
+        case 11: case 13: case 14: case 15: return true;
+        default: return false; /* SIGCHLD and friends are ignored by default */
+    }
+}
 
 void proc_init(void) {
-    for (int i=0;i<MAX_PROC;i++){ procs[i].state=PROC_UNUSED; procs[i].pid=0; }
-    current = NULL;
+    __builtin_memset(procs, 0, sizeof(procs));
+    current = &procs[0];
+    procs[0].pid = 0;
+    procs[0].state = PROC_RUNNING;
+    procs[0].task_slot = -1;
+    procs[0].wait_pid = -1;
+    for (int i = 0; i < 31; i++) procs[0].name[i] = "kernel"[i];
+    procs[0].cwd[0] = '/';
+    next_pid = 1;
     log_ok("Process subsystem initialized");
 }
 
-proc_t *proc_current(void){ return current; }
-void proc_set_current(proc_t *p){ current=p; }
+proc_t *proc_kernel(void) { return &procs[0]; }
+proc_t *proc_current(void) { return current; }
+void proc_set_current(proc_t *p) { if (p) current = p; }
 
-proc_t *proc_alloc(const char *name){
-    for(int i=0;i<MAX_PROC;i++){
-        if(procs[i].state==PROC_UNUSED){
-            proc_t *p=&procs[i];
-            for(int j=0;j<(int)sizeof(*p);j++) ((u8*)p)[j]=0;
-            p->pid=next_pid++;
-            p->ppid=current?current->pid:0;
-            p->uid=0; p->gid=0;
-            p->state=PROC_READY;
-            p->waited=0;
-            for(int j=0;j<31&&name[j];j++) p->name[j]=name[j];
-            for(int j=0;j<PROC_FD_MAX;j++) p->fds[j].used=false;
-            return p;
+proc_t *proc_alloc(const char *name) {
+    for (int i = 1; i < MAX_PROC; i++) {
+        if (procs[i].state != PROC_UNUSED) continue;
+        proc_t *p = &procs[i];
+        __builtin_memset(p, 0, sizeof(*p));
+        p->pid = next_pid++;
+        p->ppid = current ? current->pid : 0;
+        p->uid = 0; p->gid = 0;
+        p->state = PROC_READY;
+        p->task_slot = -1;
+        p->wait_pid = -1;
+        for (int j = 0; j < 31 && name[j]; j++) p->name[j] = name[j];
+        if (current) {
+            for (int j = 0; j < PROC_FD_MAX; j++) p->fds[j] = current->fds[j];
+            for (int j = 0; j < 127 && current->cwd[j]; j++) p->cwd[j] = current->cwd[j];
+        } else {
+            p->cwd[0] = '/';
         }
+        return p;
     }
     return NULL;
 }
 
-proc_t *proc_get(int pid){ for(int i=0;i<MAX_PROC;i++) if(procs[i].state!=PROC_UNUSED && procs[i].pid==pid) return &procs[i]; return NULL; }
+proc_t *proc_get(int pid) {
+    for (int i = 0; i < MAX_PROC; i++)
+        if (procs[i].state != PROC_UNUSED && procs[i].pid == pid) return &procs[i];
+    return NULL;
+}
 
-void proc_exit(int code){
-    if(!current) return;
-    current->exit_code=code;
-    current->state=PROC_ZOMBIE;
+int proc_exec(const char *path, char *const argv[]) {
+    vfs_node_t *f = vfs_lookup(path);
+    if (!f || f->type != VFS_FILE || !f->data || f->size == 0) {
+        log_write("exec: not found\n");
+        return -1;
+    }
+    proc_t *p = proc_alloc(path);
+    if (!p) { log_write("exec: no proc slot\n"); return -12; }
+
+    u64 cr3 = vmm_new_address_space();
+    if (!cr3) { p->state = PROC_UNUSED; return -12; }
+    p->cr3 = cr3;
+    u64 *pml4_root = (u64 *)(cr3 + hhdm());
+    u64 entry = 0;
+    u64 old_cr3 = vmm_current_cr3();
+
+    vmm_switch(p->cr3);
+    if (!elf_load(f->data, f->size, &entry, pml4_root)) {
+        vmm_switch(old_cr3); p->state = PROC_UNUSED; return -1;
+    }
+    vmm_map_trampoline(cr3, QNU_SIG_TRAMPOLINE_VA, sig_trampoline, sizeof(sig_trampoline));
+
+    u64 ustack_top = 0x00007FFFFFFFE000ULL;
+    for (int i = 0; i < 16; i++) {
+        void *pg = pmm_alloc_page();
+        if (!pg) { vmm_switch(old_cr3); p->state = PROC_UNUSED; return -12; }
+        vmm_map_to(pml4_root, ustack_top - (u64)(i + 1) * 0x1000,
+                   (u64)pg - hhdm(), vmm_pte_flags(VM_READ | VM_WRITE | VM_USER));
+    }
+
+    int argc = 0;
+    if (argv) while (argv[argc]) argc++;
+    if (argc == 0) argc = 1;
+    if (argc > 31) argc = 31;
+    const char *args[32];
+    args[0] = path;
+    for (int i = 0; i < argc; i++) args[i] = argv ? argv[i] : path;
+    args[argc] = NULL;
+
+    u64 sp = ustack_top - 4096;
+    u64 argv_ptrs[32];
+    for (int i = 0; i < argc; i++) {
+        const char *src = args[i];
+        int len = 0;
+        while (src[len]) len++;
+        sp -= (u64)len + 1;
+        u8 *dst = (u8 *)sp;
+        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
+        argv_ptrs[i] = sp;
+    }
+    argv_ptrs[argc] = 0;
+    sp &= ~0xFULL;
+    sp -= (u64)(argc + 1) * 8;
+    u64 *argv_area = (u64 *)sp;
+    for (int i = 0; i < argc; i++) argv_area[i] = argv_ptrs[i];
+    argv_area[argc] = 0;
+
+    p->entry = entry;
+    p->user_rsp = sp;
+    p->brk_base = 0x0000000040000000ULL;
+    p->brk = p->brk_base;
+
+    int slot = sched_create_user_task(p, cr3);
+    if (slot < 0) { vmm_switch(old_cr3); p->state = PROC_UNUSED; return -12; }
+    task_frame_t *fr = sched_task_frame(slot);
+    task_frame_init(fr, entry, sp, true, argc);
+    fr->rsi = (u64)argv_area;
+    p->kernel_rsp = (u64)fr;
+    p->state = PROC_READY;
+
+    vmm_switch(old_cr3);
+    log_printf("[proc] exec %s pid=%d entry=%lx\n", path, p->pid, entry);
+    return p->pid;
+}
+
+int proc_fork(void) {
+    proc_t *parent = current;
+    if (!parent) return -12;
+    proc_t *p = proc_alloc(parent->name);
+    if (!p) return -12;
+
+    u64 cr3 = vmm_clone_address_space(parent->cr3);
+    if (!cr3) { p->state = PROC_UNUSED; return -12; }
+    p->cr3 = cr3;
+    p->brk_base = parent->brk_base;
+    p->brk = parent->brk;
+    p->entry = parent->entry;
+    p->user_rsp = parent->user_rsp;
+    for (int i = 0; i < 32; i++) p->sig_handlers[i] = parent->sig_handlers[i];
+    p->pending_sigs = 0;
+    p->sig_frame = 0;
+
+    int slot = sched_create_user_task(p, cr3);
+    if (slot < 0) { p->state = PROC_UNUSED; return -12; }
+    task_frame_t *child = sched_task_frame(slot);
+    u64 parent_rsp = sched_current_rsp();
+    if (parent_rsp && parent_rsp != QNU_SIG_TRAMPOLINE_VA)
+        *child = *(task_frame_t *)parent_rsp;
+    else
+        task_frame_init(child, p->entry, p->user_rsp, true, 0);
+    child->rax = 0; /* fork() returns 0 in the child */
+    p->kernel_rsp = (u64)child;
+    p->state = PROC_READY;
+
+    log_printf("[proc] fork pid=%d from %d\n", p->pid, parent->pid);
+    return p->pid;
+}
+
+void proc_release_resources(proc_t *p) {
+    if (!p || p->pid <= 0) return;
+    u64 caller_cr3 = vmm_current_cr3();
+    if (p->cr3) {
+        vmm_switch_kernel();
+        vmm_destroy_address_space(p->cr3);
+        p->cr3 = 0;
+        vmm_switch(caller_cr3);
+    }
+    sched_free_task(p->task_slot);
+    p->task_slot = -1;
+    p->state = PROC_UNUSED;
+}
+
+void proc_exit(int code) {
+    if (!current || current->pid <= 0) return;
+    current->exit_code = code;
+    current->state = PROC_ZOMBIE;
+    sched_task_exit(); /* never schedule a zombie's task again */
+
+    proc_t *parent = proc_get(current->ppid);
+    if (parent) parent->pending_sigs |= (1u << (QNU_SIGCHLD - 1));
+    sched_wake_proc(parent);
+
+    /* Orphans are never waited for: drop their address space right away. */
+    if (!parent) {
+        vmm_switch_kernel();
+        vmm_destroy_address_space(current->cr3);
+        current->cr3 = 0;
+    }
+    sched_request_switch();
     log_printf("[proc] pid=%d exit=%d\n", current->pid, code);
 }
 
-int proc_kill(int pid, int sig){
-    proc_t *p=proc_get(pid); if(!p) return -1;
-    if(sig==9 || sig==15){ p->state=PROC_ZOMBIE; p->exit_code=128+sig; return 0; }
+int proc_kill(int pid, int sig) {
+    if (sig < 1 || sig > 31) return -22;
+    proc_t *p = proc_get(pid);
+    if (!p) return -3;
+    p->pending_sigs |= (1u << (sig - 1));
+    sched_wake_proc(p);
+    if (p == current) sched_request_switch();
     return 0;
 }
 
-void proc_ps(void){
-    log_write("PID PPID STATE    NAME\n");
-    for(int i=0;i<MAX_PROC;i++){
-        proc_t *p=&procs[i]; if(p->state==PROC_UNUSED) continue;
-        const char *st = p->state==PROC_READY?"READY":p->state==PROC_RUNNING?"RUN":p->state==PROC_SLEEPING?"SLEEP":"ZOMB";
-        log_printf("%d   %d    %s  %s%s\n", p->pid, p->ppid, st, p->name, p==current?" *":"");
+i64 proc_wait4(int pid, int *status, int options) {
+    if (status && !user_range_ok(status, sizeof(int))) return -14;
+    for (int i = 1; i < MAX_PROC; i++) {
+        proc_t *p = &procs[i];
+        if (p->state != PROC_ZOMBIE) continue;
+        if (!(pid == -1 || p->pid == pid ||
+              (pid == 0 && p->ppid == (current ? current->pid : 0)))) continue;
+        if (status) *status = (p->exit_code & 0xff) << 8;
+        int rpid = p->pid;
+        proc_release_resources(p);
+        return rpid;
     }
+    if (options & 1) return 0; /* WNOHANG */
+    if (current) {
+        current->wait_pid = pid;
+        sched_block_current(0);
+    }
+    return 0;
 }
 
-int proc_exec(const char *path, char *const argv[]){
-    vfs_node_t *f=vfs_lookup(path);
-    if(!f || f->type!=VFS_FILE || !f->data || f->size==0){ log_write("exec: not found\n"); return -1; }
-    proc_t *p=proc_alloc(path);
-    if(!p){ log_write("exec: no proc\n"); return -1; }
-    u64 cr3 = vmm_new_address_space(); if(!cr3){ p->state=PROC_UNUSED; return -1; } p->cr3=cr3;
-    u64 *pml4_root = (u64*)(cr3 + boot_info_get()->hhdm_offset);
-    u64 entry=0;
-    u64 old_cr3=vmm_get_pml4();
-    vmm_switch(p->cr3);
-    if(!elf_load(f->data,f->size,&entry,pml4_root)){ vmm_switch(old_cr3); p->state=PROC_UNUSED; return -1; }
-    vmm_switch(p->cr3);
-    u64 ustack_top=0x00007FFFFFFFE000ULL; u64 hhdm=boot_info_get()->hhdm_offset;
-    for(int i=0;i<16;i++){ void*pg=pmm_alloc_page(); if(!pg){p->state=PROC_UNUSED;return -1;} vmm_map_to(pml4_root, ustack_top-(u64)(i+1)*0x1000,(u64)pg-hhdm,0x7); }
-    int argc=0; if(argv){ while(argv[argc]) argc++; } if(argc==0){ argc=1; } if(argc>31) argc=31;
-    const char *args[32]; args[0]=path; for(int i=0;i<argc;i++){ args[i]=argv?argv[i]:path; } args[argc]=0;
-    u64 sp=ustack_top-4096; u64 argv_ptrs[32];
-    for(int i=0;i<argc;i++){ const char*src=args[i]; int len=0; while(src[len]) len++; sp -= (u64)len+1; u8*dst=(u8*)sp; for(int j=0;j<=len;j++) dst[j]=(u8)src[j]; argv_ptrs[i]=sp; } argv_ptrs[argc]=0;
-    sp &= ~0xFULL; sp -= (u64)(argc+1)*8; u64 *argv_area=(u64*)sp; for(int i=0;i<argc;i++) argv_area[i]=argv_ptrs[i]; argv_area[argc]=0;
-    sp -=16; sp &= ~0xFULL; u64 *frame=(u64*)sp; frame[0]=(u64)argc; frame[1]=sp+16; /* frame+2 == argv_area */ frame[1]=sp+16;
-    p->entry=entry; p->user_rsp=sp;
-    p->brk_base=0x0000000040000000ULL; p->brk=p->brk_base;
-    u8 *kstack=(u8*)kmalloc(16384); if(!kstack){p->state=PROC_UNUSED;return -1;} p->kernel_rsp=((u64)kstack+16384)&~0xFULL;
-    p->state=PROC_RUNNING; current=p; tss_set_rsp0(p->kernel_rsp); syscall_set_kernel_rsp(p->kernel_rsp); vmm_switch(p->cr3);
-    enter_user(entry,p->user_rsp); vmm_switch(old_cr3); if(current==p && p->state==PROC_RUNNING) p->state=PROC_ZOMBIE; current=NULL; return p->exit_code;
-}
-int proc_fork(void){ return -38; /* ENOSYS - needs preemptive user scheduling */ }
-
-int proc_execve(const char *path, char *const argv[], char *const envp[]){
-    (void)envp;
-    return proc_exec(path, (char*const*)argv);
+int proc_rt_sigaction(int sig, u64 act, u64 old, u64 sigsetsize) {
+    (void)sigsetsize;
+    if (sig < 1 || sig > 31) return -22;
+    if (!current) return -3;
+    if (act && !user_range_ok((void *)act, sizeof(u64))) return -14;
+    if (old && !user_range_ok((void *)old, sizeof(u64))) return -14;
+    if (old) *(u64 *)old = current->sig_handlers[sig];
+    if (act) current->sig_handlers[sig] = *(u64 *)act;
+    return 0;
 }
 
-i64 proc_wait4(int pid, int *status, int options){
-    (void)options;
-    for(int i=0;i<MAX_PROC;i++){
-        proc_t *p=&procs[i];
-        if(p->state==PROC_ZOMBIE && (pid==-1 || p->pid==pid || (pid==0 && p->ppid==(current?current->pid:0)))){
-            if(status) *status = (p->exit_code & 0xff) << 8;
-            int rpid=p->pid; p->state=PROC_UNUSED; p->waited=1; return rpid;
+int proc_rt_sigreturn(void) {
+    if (!current || !current->sig_frame) return -22;
+    if (!user_range_ok((void *)current->sig_frame, sizeof(task_frame_t))) return -14;
+    u64 frame_rsp = sched_current_rsp();
+    if (!frame_rsp) return -22;
+    task_frame_t saved = *(task_frame_t *)current->sig_frame;
+    *(task_frame_t *)frame_rsp = saved;
+    current->sig_frame = 0;
+    return (i64)saved.rax;
+}
+
+void proc_check_signals(void *frame) {
+    if (!current || current->pid <= 0 || !frame) return;
+    u32 pending = current->pending_sigs;
+    for (int sig = 1; sig <= 31; sig++) {
+        u32 bit = 1u << (sig - 1);
+        if (!(pending & bit)) continue;
+        current->pending_sigs &= ~bit;
+        u64 handler = current->sig_handlers[sig];
+        if (handler == QNU_SIG_IGN) continue;
+        task_frame_t *f = (task_frame_t *)frame;
+        if (handler == QNU_SIG_DFL) {
+            if (fatal_signal(sig)) { proc_exit(128 + sig); return; }
+            continue;
         }
+        if (!user_range_exec_ok((void *)handler, 1)) continue;
+        /* Handler runs on the user stack and grows downward; keep the saved
+           frame well below its return address so it cannot be overwritten. */
+        u64 save = (f->rsp - 512) & ~0xFULL;
+        if (save < 0x1000) continue;
+        u64 saved_addr = save - 4096;
+        if (!user_range_write_ok((void *)saved_addr, 4096 + 8)) continue;
+        qnu_stac(); /* may be called from an interrupt with SMAP active */
+        *(u64 *)save = QNU_SIG_TRAMPOLINE_VA;
+        *(task_frame_t *)saved_addr = *f;
+        qnu_clac();
+        current->sig_frame = saved_addr;
+        f->rip = handler;
+        f->rdi = (u64)sig;
+        f->rsp = save;
+        return; /* one signal per return to user mode */
     }
-    return -10; /* ECHILD/no child */
+}
+
+void proc_ps(void) {
+    log_write("PID PPID STATE    NAME\n");
+    for (int i = 0; i < MAX_PROC; i++) {
+        proc_t *p = &procs[i];
+        if (p->state == PROC_UNUSED) continue;
+        const char *st = p->state == PROC_READY ? "READY" :
+                         p->state == PROC_RUNNING ? "RUN" :
+                         p->state == PROC_SLEEPING ? "SLEEP" : "ZOMB";
+        log_printf("%d   %d    %s  %s%s\n", p->pid, p->ppid, st, p->name,
+                   p == current ? " *" : "");
+    }
 }
