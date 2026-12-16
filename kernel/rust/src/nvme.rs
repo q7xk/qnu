@@ -260,6 +260,7 @@ pub unsafe extern "C" fn nvme_init() {
                 if mem.is_null() {
                     continue;
                 }
+                core::ptr::write_bytes(mem, 0, 8 * PAGE);
                 let mphys = (mem as u64).wrapping_sub(HHDM);
                 (*c).asq = mem as *mut NvmeSqe;
                 (*c).acq = mem.add(PAGE) as *mut NvmeCqe;
