@@ -77,8 +77,12 @@ pub unsafe extern "C" fn part_scan_gpt(blk: *const u8, parts: *mut Partition, ma
             break;
         }
         let mut ent = [0u8; 512];
-        let off = ent_lba + ((i * entsz) / 512) as u64;
-        let within = ((i * entsz) % 512) as usize;
+        let byte_off = (i as u64).saturating_mul(entsz as u64);
+        let off = ent_lba + (byte_off / 512);
+        let within = (byte_off % 512) as usize;
+        if within + 48 > 512 {
+            break;
+        }
         if blk_read(blk, off, 1, ent.as_mut_ptr() as *mut c_void) < 0 {
             break;
         }
@@ -95,6 +99,9 @@ pub unsafe extern "C" fn part_scan_gpt(blk: *const u8, parts: *mut Partition, ma
         }
         let first = rd64(&e[32..40]);
         let last = rd64(&e[40..48]);
+        if last < first {
+            continue;
+        }
         let p = &mut *parts.add(n as usize);
         p.first_lba = first;
         p.sectors = last + 1 - first;
