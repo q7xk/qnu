@@ -45,8 +45,8 @@
 - [x] Basic fd table and syscall handlers (read/write/open/close/getpid/exit)
 - [x] Timer/scheduler improved (0.0.9): sleep/wakeup, uptime/ps, sched tick tracking
 - [x] Btrfs-like ramfs foundations (subvol, CoW, checksum, snapshot)
-- [~] Unix-like structure: foundations laid, not full POSIX/userland
-- [ ] Ring 3 usermode, ELF loader, fork/exec/wait
+- [x] Unix-like process structure: per-process fd/CWD, preemptive Ring 3 scheduling, fork/wait4, basic signals with user handlers
+- [x] Ring 3 usermode, ELF loader, fork/exec/wait
 - [ ] Disk drivers (AHCI/NVMe), persistent FS
 - [ ] SMP bring-up
 - [ ] Networking, USB, graphics, sound

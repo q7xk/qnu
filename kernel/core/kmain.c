@@ -30,10 +30,13 @@ extern void rust_kernel_init(void);
 /* Zig component */
 extern void zig_kernel_init(void);
 
-static void timer_banner(void *arg) {
+static void kernel_idle(void *arg) {
     (void)arg;
-    /* simple idle kernel thread */
-    for (;;) __asm__ volatile ("hlt");
+    /* Kernel task that runs whenever no user process is scheduled. */
+    for (;;) {
+        shell_poll();
+        __asm__ volatile ("hlt");
+    }
 }
 
 void kmain(void) {
@@ -105,18 +108,20 @@ void kmain(void) {
     log_ok("Timer initialized");
 
     sched_init();
-    sched_create_kernel_thread("idle", timer_banner, NULL);
+    sched_create_kernel_thread("idle", kernel_idle, NULL);
 
     log_write("\nQNU: Kernel initialized successfully.\n");
 
     shell_init();
     hal_irq_enable();
     lapic_timer_init(100);
-    if (lapic_timer_active()) { extern void pic_set_mask(u8 irq); pic_set_mask(0); }
+    if (lapic_timer_active()) {
+        extern void pic_set_mask(u8 irq);
+        pic_set_mask(0);                 /* PIT no longer drives the scheduler */
+        ioapic_set_irq(0, 32, true);     /* stop duplicate PIT ticks via IOAPIC */
+    }
     if (ioapic_active()) { for (u8 i=0;i<16;i++) { extern void pic_set_mask(u8 irq); pic_set_mask(i); } }
 
-    for (;;) {
-        shell_poll();
-        __asm__ volatile ("hlt");
-    }
+    /* Hands control to the scheduler; never returns. */
+    sched_start();
 }

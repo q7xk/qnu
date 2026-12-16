@@ -96,7 +96,20 @@ static void run_cmd(const char *cmd) {
     else if (len>0) { log_printf("sh: command not found: %s\n", a); }
 }
 
-void shell_init(void) { len=0; ready=true; scp(cwd,"/",128); log_write("\nQNU shell ready (GNU/FreeBSD-like builtins). Type 'help'.\n"); prompt(); }
+void shell_init(void) {
+    len=0; ready=true; scp(cwd,"/",128);
+    log_write("\nQNU shell ready (GNU/FreeBSD-like builtins). Type 'help'.\n");
+    prompt();
+#ifdef QNU_TEST_AUTOEXEC
+    run_cmd("exec /bin/hello");
+#endif
+#ifdef QNU_TEST_FORK
+    run_cmd("exec /bin/testfork");
+#endif
+#ifdef QNU_TEST_SIG
+    run_cmd("exec /bin/testsig");
+#endif
+}
 void shell_input_char(char c) {
     if(!ready) return; if(c=='\r') c='\n';
     if(c=='\n'){ log_write("\n"); buf[len]=0; run_cmd(buf); len=0; prompt(); return; }

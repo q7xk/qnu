@@ -19,6 +19,7 @@
 static volatile u32 *lapic;
 static bool enabled = false;
 static bool timer_running = false;
+static u32 timer_reload;
 extern u64 pit_get_ticks(void);
 extern void sched_tick(void);
 extern void pit_tick(void);
@@ -63,8 +64,9 @@ void lapic_timer_init(u32 hz){
     if (ticks_per_10ms == 0) ticks_per_10ms = 100000;
     u32 init = ticks_per_10ms / (hz / 10);
     if (init == 0) init = 1000;
-    lw(LAPIC_REG_LVT_TIMER, LAPIC_TIMER_VEC); /* periodic, unmasked */
+    lw(LAPIC_REG_LVT_TIMER, LAPIC_TIMER_VEC); /* one-shot, unmasked */
     lw(LAPIC_REG_TIMER_DIV,0x3);
+    timer_reload = init;
     lw(LAPIC_REG_TIMER_INITCNT, init);
     timer_running = true;
     log_printf("[OK] LAPIC timer running (%u Hz)\n", hz);
@@ -76,5 +78,6 @@ void lapic_timer_handler(void *frame){
     (void)frame;
     pit_tick();
     lapic_eoi();
+    lw(LAPIC_REG_TIMER_INITCNT, timer_reload); /* re-arm one-shot timer */
     sched_tick();
 }
