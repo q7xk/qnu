@@ -1,6 +1,7 @@
 #include <qnu/selftest.h>
 #include <qnu/spinlock.h>
 #include <qnu/mm.h>
+#include <qnu/vfs.h>
 #include <qnu/log.h>
 
 static int test_spinlock(void) {
@@ -35,6 +36,20 @@ static int test_heap_basic(void) {
     return 0;
 }
 
+static int test_vfs_ramfs(void) {
+    vfs_node_t *n = vfs_create("/selftest.txt", VFS_FILE);
+    if (!n) return -1;
+    const char *msg = "QNU-VFS-OK";
+    if (vfs_write(n, 0, msg, 10) != 10) return -1;
+    char buf[16];
+    if (vfs_read(n, 0, buf, 10) != 10) return -1;
+    for (int i = 0; i < 10; i++) {
+        if (buf[i] != msg[i]) return -1;
+    }
+    if (vfs_checksum(n) == 0) return -1;
+    return 0;
+}
+
 int selftest_run_all(void) {
     int fails = 0;
     if (test_spinlock() < 0) { log_write("[TEST] spinlock: FAIL\n"); fails++; }
@@ -45,6 +60,9 @@ int selftest_run_all(void) {
 
     if (test_heap_basic() < 0) { log_write("[TEST] heap_basic: FAIL\n"); fails++; }
     else log_write("[TEST] heap_basic: PASS\n");
+
+    if (test_vfs_ramfs() < 0) { log_write("[TEST] vfs_ramfs: FAIL\n"); fails++; }
+    else log_write("[TEST] vfs_ramfs: PASS\n");
 
     return fails;
 }
