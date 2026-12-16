@@ -1,3 +1,4 @@
+use core::convert::TryFrom;
 use core::ffi::c_void;
 use crate::rust_crc32;
 

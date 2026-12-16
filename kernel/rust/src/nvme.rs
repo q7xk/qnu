@@ -31,7 +31,7 @@ struct NvmeSqe {
     cdw15: u32,
 }
 
-#[repr(C, packed)]
+#[repr(C)]
 struct NvmeCqe {
     result: u32,
     rsv0: u32,

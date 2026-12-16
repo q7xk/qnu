@@ -36,7 +36,7 @@ struct HbaCmdHeader {
     rsv1: [u32; 4],
 }
 
-#[repr(C, packed)]
+#[repr(C)]
 struct HbaPort {
     clb: u32,
     clbu: u32,
@@ -59,7 +59,7 @@ struct HbaPort {
     vendor: [u32; 4],
 }
 
-#[repr(C, packed)]
+#[repr(C)]
 struct HbaMem {
     cap: u32,
     ghc: u32,
