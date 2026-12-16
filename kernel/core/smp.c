@@ -74,11 +74,34 @@ void smp_init(void) {
 
     for (u32 i = 1; i < n; i++) {
         smp_boot_ap(cpus[i].apic_id, 0x08);
-        cpus[i].online = true;
-        online_cpus++;
+        /* Do not mark AP online until it executes smp_ap_online_ack() */
     }
 
-    log_printf("[SMP] detected %u CPUs, online %u\n", total_cpus, online_cpus);
+    log_printf("[SMP] detected %u CPUs, online %u (APs awaiting trampoline ack)\n",
+               total_cpus, online_cpus);
+}
+
+void smp_ap_online_ack(u32 apic_id) {
+    for (u32 i = 0; i < total_cpus; i++) {
+        if (cpus[i].apic_id == apic_id && !cpus[i].online) {
+            cpus[i].online = true;
+            __atomic_add_fetch(&online_cpus, 1, __ATOMIC_SEQ_CST);
+            break;
+        }
+    }
+}
+
+void smp_tlb_shootdown(u64 vaddr) {
+#if defined(__x86_64__)
+    __asm__ volatile("invlpg (%0)" :: "r"(vaddr) : "memory");
+#else
+    (void)vaddr;
+#endif
+    for (u32 i = 0; i < total_cpus; i++) {
+        if (cpus[i].online && !cpus[i].bsp) {
+            smp_send_ipi(cpus[i].apic_id, 0xFE);
+        }
+    }
 }
 
 u32 smp_online_cpus(void) { return online_cpus; }
