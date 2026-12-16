@@ -54,6 +54,9 @@ pub unsafe extern "C" fn initramfs_load(blob: *const u8, size: u64) -> i32 {
         let namesz = hexn(&h.c_namesize) as u64;
         let filesz = hexn(&h.c_filesize) as u64;
         let name_off = off + hdr_sz;
+        if name_off + namesz > size {
+            break;
+        }
         let name = blob.add(name_off as usize);
         if namesz >= 11
             && *name.add(0) == b'T'
@@ -67,6 +70,9 @@ pub unsafe extern "C" fn initramfs_load(blob: *const u8, size: u64) -> i32 {
             break;
         }
         let data_off = (name_off + namesz + 3) & !3u64;
+        if data_off.saturating_add(filesz) > size {
+            break;
+        }
         let mut path = [0u8; 128];
         let mut pi = 0usize;
         path[pi] = b'/';

@@ -333,10 +333,16 @@ pub unsafe extern "C" fn vfs_write(
     if n.is_null() || (*n).node_type != VFS_FILE || (len > 0 && buf.is_null()) {
         return -1;
     }
-    let need = off + len;
+    let need = match off.checked_add(len) {
+        Some(v) => v,
+        None => return -1,
+    };
     if ((*n).flags & VFS_COW) != 0 && !(*n).data.is_null() {
         let nc = if need > (*n).cap as u64 {
-            (need + 64) as u32
+            match u32::try_from(need.saturating_add(64)) {
+                Ok(v) => v,
+                Err(_) => return -1,
+            }
         } else {
             (*n).cap
         };
@@ -348,7 +354,10 @@ pub unsafe extern "C" fn vfs_write(
         (*n).data = nd;
         (*n).cap = nc;
     } else if need > (*n).cap as u64 {
-        let nc = (need + 64) as u32;
+        let nc = match u32::try_from(need.saturating_add(64)) {
+            Ok(v) => v,
+            Err(_) => return -1,
+        };
         let nd = kmalloc(nc as usize);
         if nd.is_null() {
             return -1;

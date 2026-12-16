@@ -357,26 +357,33 @@ pub unsafe extern "C" fn fat32_write_file(
         return -1;
     }
 
-    let mut ent_off = 0usize;
+    let mut ent_off = None;
     let mut old_clus = 0u32;
     let mut off = 0usize;
     while off + 32 <= clus_bytes {
         let e = core::slice::from_raw_parts(clbuf.add(off), 32);
         if e[0] == 0 || e[0] == 0xE5 {
-            ent_off = off;
+            ent_off = Some(off);
             break;
         }
         if e[11] != 0x0F {
             let mut n = format_83(e);
             upper_slice(&mut n);
             if eq16(&n, &want) {
-                ent_off = off;
+                ent_off = Some(off);
                 old_clus = (rd16(&e[26..28]) as u32) | ((rd16(&e[20..22]) as u32) << 16);
                 break;
             }
         }
         off += 32;
     }
+    let ent_off = match ent_off {
+        Some(o) => o,
+        None => {
+            kfree(clbuf);
+            return -1;
+        }
+    };
 
     let mut c = old_clus;
     let mut guard = 0;
