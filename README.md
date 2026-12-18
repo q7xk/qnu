@@ -12,7 +12,7 @@ QNU is not a Linux distribution, a Linux fork, or a modified version of another 
 
 | Item | Current state |
 | --- | --- |
-| Version in source | `0.0.9` |
+| Version in source | `0.1-Alpha` |
 | Development stage | Experimental / pre-alpha |
 | Primary architecture | `x86_64` |
 | Additional architecture work | `aarch64` and `riscv64` scaffolding |
