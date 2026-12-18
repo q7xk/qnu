@@ -11,6 +11,7 @@
 #include <qnu/vfs.h>
 #include <qnu/sched.h>
 #include <qnu/proc.h>
+#include <qnu/part.h>
 
 static char buf[160];
 static int len = 0;
@@ -61,17 +62,32 @@ static void run_cmd(const char *cmd) {
             char dummy[16], fs[16], src[32], tgt[64]; const char *r=rest; next_arg(&r,dummy,16); next_arg(&r,fs,16); next_arg(&r,src,32); next_arg(&r,tgt,64);
             if(streq(fs,"fat32")){
                 const char *blkname = src; if(starts(blkname,"/dev/")) blkname=src+5;
-                extern int part_scan_mbr(const char*, void*, int);
                 extern int fat32_fsck(const char*, unsigned long long);
                 extern int mount_add(const char*,const char*,const char*,unsigned long long);
-                u64 first=0; /* TODO partition scan simplified */
+                /* Find the first FAT32 partition (MBR type 0B/0C or any GPT entry). */
+                partition_t parts[4]; u64 first=0;
+                int np=part_scan_gpt(blkname,parts,4);
+                if(np<=0) np=part_scan_mbr(blkname,parts,4);
+                for(int pi=0;pi<np;pi++){
+                    if(parts[pi].gpt || parts[pi].type==0x0B || parts[pi].type==0x0C){ first=parts[pi].first_lba; break; }
+                }
                 extern int vfs_mount_fat32(const char*,unsigned long long,const char*);
                 int mn=vfs_mount_fat32(blkname,first,*tgt?tgt:"/mnt"); if(mn>=0){ fat32_fsck(blkname,first); log_printf("mount: fat32 mounted, %d files\n", mn); } else { if(mount_add(src,*tgt?tgt:"/mnt","fat32",first)==0){fat32_fsck(blkname,first);log_write("mount: fat32 registered (no files)\n");} else log_write("mount: err\n"); }
             } else log_write("mount: only -t fat32 supported currently\n");
         } else { log_write("ramfs on / type ramfs (rw,subvol,cow,checksum)\n"); extern void mount_list(void); mount_list(); }
     }
     else if (streq(a,"umount")) { log_write("umount: not implemented\n"); }
-    else if (streq(a,"fsck")) { extern int fat32_fsck(const char*,unsigned long long); const char *blkname=*p1?p1:"vda"; if(starts(blkname,"/dev/")) blkname=p1+5; if(fat32_fsck(blkname,0)==0) log_write("fsck: ok\n"); else log_write("fsck: err\n"); }
+    else if (streq(a,"fsck")) {
+        extern int fat32_fsck(const char*,unsigned long long);
+        const char *blkname=*p1?p1:"vda"; if(starts(blkname,"/dev/")) blkname=p1+5;
+        partition_t parts[4]; u64 first=0;
+        int np=part_scan_gpt(blkname,parts,4);
+        if(np<=0) np=part_scan_mbr(blkname,parts,4);
+        for(int pi=0;pi<np;pi++){
+            if(parts[pi].gpt || parts[pi].type==0x0B || parts[pi].type==0x0C){ first=parts[pi].first_lba; break; }
+        }
+        if(fat32_fsck(blkname,first)==0) log_write("fsck: ok\n"); else log_write("fsck: err\n");
+    }
     else if (streq(a,"env")) { log_write("PATH=/bin\nHOME=/home/kullanici\nSHELL=/bin/qsh\nOS=QNU\n"); }
     else if (streq(a,"id")||streq(a,"whoami")) { log_write("kullanici uid=0 gid=0\n"); }
     else if (streq(a,"date")||streq(a,"uptime")) { extern u64 pit_get_ticks(void); u64 t=pit_get_ticks(); log_printf("uptime %lu seconds\n", t/100); }
@@ -91,7 +107,7 @@ static void run_cmd(const char *cmd) {
     else if (streq(a,"ticks")) { extern u64 pit_get_ticks(void); log_printf("ticks=%lu sched=%lu\n", pit_get_ticks(), sched_get_ticks()); }
     else if (streq(a,"reboot")) { log_write("Rebooting...\n"); struct {u16 l;u64 b;} __attribute__((packed)) idtr={0,0}; __asm__ volatile("lidt %0; int $0x03"::"m"(idtr)); }
     else if (streq(a,"clear")) { log_write("\n"); }
-    else if (streq(a,"exec")) { if(*p1){ /* parse simple argv */ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; /* first token already p1; parse rest */ exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; char *a=(char*)kmalloc(32); int k=0; while(tmp[k]&&k<31){a[k]=tmp[k];k++;} a[k]=0; exec_argv[ai++]=a; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
+    else if (streq(a,"exec")) { if(*p1){ /* parse simple argv */ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; /* first token already p1; parse rest */ exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; char *a=(char*)kmalloc(32); int k=0; while(tmp[k]&&k<31){a[k]=tmp[k];k++;} a[k]=0; exec_argv[ai++]=a; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv,NULL); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
     else if (streq(a,"version")) { log_write("QNU Kernel 0.0.9\n"); }
     else if (len>0) { log_printf("sh: command not found: %s\n", a); }
 }
@@ -108,6 +124,9 @@ void shell_init(void) {
 #endif
 #ifdef QNU_TEST_SIG
     run_cmd("exec /bin/testsig");
+#endif
+#ifdef QNU_TEST_ABI
+    run_cmd("exec /bin/testabi");
 #endif
 }
 void shell_input_char(char c) {

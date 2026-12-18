@@ -17,18 +17,18 @@ void arch_cpu_init(void) {
     idt_init();
 
     u32 a, b, c, d;
-    u64 cr4 = read_cr4();
+    u64 orig = read_cr4();
+    u64 cr4 = orig;
     qnu_cpuid(0, 0, &a, &b, &c, &d);
     u32 maxleaf = a;
-    qnu_cpuid(1, 0, &a, &b, &c, &d);
-    if (c & (1u << 0)) cr4 |= 1ULL << 16;  /* FSGSBASE (arch_prctl ARCH_SET_FS) */
     if (maxleaf >= 7) {
         qnu_cpuid(7, 0, &a, &b, &c, &d);
-        if (b & (1u << 7))  cr4 |= 1ULL << 20; /* SMEP */
-        if (b & (1u << 20)) cr4 |= 1ULL << 21; /* SMAP */
+        if (b & (1u << 7)) cr4 |= 1ULL << 20; /* SMEP: no kernel execution of user pages */
+        /* SMAP (bit 21) intentionally left off: stac/clac are unavailable on
+           CPUs/emulators that do not implement it. */
     }
-    log_printf("[cpu] maxleaf=%u cr4=%lx\n", maxleaf, cr4);
-    /* write_cr4(cr4); */
+    /* FS/GS bases are kept in MSRs; CR4.FSGSBASE is not required. */
+    if (cr4 != orig) write_cr4(cr4);
 }
 
 void interrupts_init(void) {

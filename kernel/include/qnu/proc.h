@@ -52,6 +52,11 @@ typedef struct proc {
     u64 sig_handlers[32];
     u32 pending_sigs;
     u64 sig_frame;             /* saved frame address for rt_sigreturn */
+    u64 sigmask;               /* blocked signals (rt_sigprocmask) */
+    u64 futex_addr;            /* user address this task is waiting on */
+    u64 clear_child_tid;       /* set_tid_address() */
+    u64 fs_base, gs_base;      /* arch_prctl TLS bases */
+    u32 umask;
     int exit_code;
     int waited;
 } proc_t;
@@ -62,8 +67,9 @@ proc_t *proc_current(void);
 void proc_set_current(proc_t *p);
 proc_t *proc_alloc(const char *name);
 proc_t *proc_get(int pid);
-int proc_exec(const char *path, char *const argv[]);
+int proc_exec(const char *path, char *const argv[], char *const envp[]);
 int proc_fork(void);
+int proc_wake_futex(u64 addr);
 void proc_exit(int code);
 int proc_kill(int pid, int sig);
 i64 proc_wait4(int pid, int *status, int options);

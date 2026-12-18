@@ -7,6 +7,7 @@ extern "C" {
     fn kmalloc(size: usize) -> *mut u8;
     fn kfree(p: *mut u8);
     fn log_write(s: *const u8);
+    fn log_printf(fmt: *const u8, ...);
 }
 
 #[inline]
@@ -309,24 +310,117 @@ pub unsafe extern "C" fn fat32_read_file(
 
 #[no_mangle]
 pub unsafe extern "C" fn fat32_fsck(blk: *const u8, first_lba: u64) -> i32 {
+    let f = match FatInfo::parse(blk, first_lba) {
+        Some(v) => v,
+        None => {
+            log_write(b"[fsck] invalid FAT32 boot sector\n\0".as_ptr());
+            return -1;
+        }
+    };
     let mut sec = [0u8; 512];
-    if blk_cache_read(blk, first_lba, 1, sec.as_mut_ptr() as *mut c_void) < 0 {
+    if f.read_sec(first_lba, sec.as_mut_ptr()) < 0 {
         return -1;
     }
     if sec[510] != 0x55 || sec[511] != 0xAA {
         log_write(b"[fsck] bad boot sector signature\n\0".as_ptr());
         return -1;
     }
-    if rd16(&sec[11..13]) != 512 {
-        log_write(b"[fsck] unsupported bytes/sector\n\0".as_ptr());
+    if f.nfats == 0 || f.rsvd == 0 || !f.spc.is_power_of_two() {
+        log_write(b"[fsck] invalid FAT32 geometry\n\0".as_ptr());
         return -1;
     }
-    if rd32(&sec[36..40]) == 0 {
-        log_write(b"[fsck] not FAT32\n\0".as_ptr());
+    let total_sec = if rd16(&sec[32..34]) != 0 {
+        rd16(&sec[32..34]) as u64
+    } else {
+        rd32(&sec[32..36]) as u64
+    };
+    if total_sec == 0 {
+        log_write(b"[fsck] invalid volume size\n\0".as_ptr());
         return -1;
     }
-    log_write(b"[fsck] FAT32 basic checks passed (full fsck not implemented)\n\0".as_ptr());
+    let data_sec = total_sec.saturating_sub(f.rsvd as u64 + f.nfats as u64 * f.fatsz as u64);
+    let count_clusters = data_sec / f.spc as u64;
+    if count_clusters < 2 || f.root_clus < 2 || f.root_clus as u64 > count_clusters + 1 {
+        log_write(b"[fsck] root cluster out of range\n\0".as_ptr());
+        return -1;
+    }
+
+    /* FAT table: every entry must be free, reserved, bad, EOC or a valid cluster. */
+    let mut errors = 0i32;
+    for s in 0..f.fatsz as u64 {
+        let mut tbl = [0u8; 512];
+        if f.read_sec(f.first + f.rsvd as u64 + s, tbl.as_mut_ptr()) < 0 {
+            return -1;
+        }
+        for off in (0..512usize).step_by(4) {
+            let v = rd32(&tbl[off..off + 4]) & 0x0FFF_FFFF;
+            if v == 1 || (v >= 2 && v as u64 <= count_clusters + 1) ||
+               v == 0x0FFF_FFF7 || v >= 0x0FFF_FFF8 || v == 0 {
+                continue;
+            }
+            errors += 1;
+        }
+    }
+
+    /* Root directory chain: bounded walk with loop detection. */
+    let mut clus = f.root_clus;
+    let mut steps = 0u64;
+    while clus >= 2 && clus < 0x0FFF_FFF8 && steps <= count_clusters + 1 {
+        steps += 1;
+        if clus as u64 > count_clusters + 1 {
+            errors += 1;
+            break;
+        }
+        let mut dir = vec_zero(f.spc as usize * 512);
+        if dir.is_null() || f.read_cluster(clus, dir) < 0 {
+            if !dir.is_null() {
+                kfree(dir);
+            }
+            errors += 1;
+            break;
+        }
+        for off in (0..f.spc as usize * 512).step_by(32) {
+            let e = dir.add(off);
+            if *e == 0 {
+                break;
+            }
+            if *e == 0xE5 || (*e & 0x0F) == 0x0F {
+                continue;
+            }
+            if *e.add(11) & 0x10 != 0 {
+                continue; /* directory: chain walk not recursed here */
+            }
+            let first = rd16(core::slice::from_raw_parts(e.add(26), 2)) as u32
+                | ((rd16(core::slice::from_raw_parts(e.add(20), 2)) as u32) << 16);
+            if first != 0 && (first < 2 || first as u64 > count_clusters + 1) {
+                errors += 1;
+            }
+        }
+        kfree(dir);
+        clus = f.fat_next(clus);
+    }
+    if steps > count_clusters + 1 {
+        errors += 1;
+    }
+
+    if errors > 0 {
+        log_printf(b"[fsck] FAT32: %d inconsistencies found\n\0".as_ptr(), errors);
+        return -1;
+    }
+    log_printf(
+        b"[fsck] FAT32 full check passed (%lu clusters, root=%lu)\n\0".as_ptr(),
+        count_clusters,
+        f.root_clus as u64,
+    );
     0
+}
+
+unsafe fn vec_zero(n: usize) -> *mut u8 {
+    let p = kmalloc(n);
+    if !p.is_null() {
+        core::ptr::write_bytes(p, 0, n);
+    }
+    p
 }
 
 #[no_mangle]

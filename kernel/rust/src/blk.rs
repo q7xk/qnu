@@ -38,6 +38,11 @@ unsafe fn cstr_eq(a: *const u8, b: *const u8) -> bool {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn blk_count() -> i32 {
+    COUNT as i32
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn blk_register(dev: *mut BlkDev) -> i32 {
     if dev.is_null() || COUNT >= MAX_BLK {
         return -1;

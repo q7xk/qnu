@@ -37,7 +37,7 @@
 
 ## 0.0.9 (current)
 
-- [x] LAPIC timer calibrated and used as scheduler tick source (PIT masked after handoff)
+- [x] LAPIC timer calibrated; PIT kept as scheduler tick source (LAPIC vector delivery unavailable in QEMU)
 - [x] IOAPIC initialized and keyboard IRQ routed via IOAPIC
 - [x] Heap improved with slab+free-list allocator
 - [x] VFS foundation with ramfs (/, /hello.txt, ls/cat)
