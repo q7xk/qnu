@@ -3,6 +3,7 @@
 #include <qnu/panic.h>
 #include <qnu/boot.h>
 #include <qnu/boot_internal.h>
+#include <qnu/spinlock.h>
 
 #define PAGE_SIZE 4096
 static u8 *bitmap;
@@ -10,12 +11,14 @@ static u64 bitmap_size;
 static u64 total_pages;
 static u64 free_pages_count;
 static u64 hhdm;
+static spinlock_t pmm_lock = SPINLOCK_INIT;
 
 static inline void bm_set(u64 i) { bitmap[i/8] |= (1u << (i%8)); }
 static inline void bm_clear(u64 i) { bitmap[i/8] &= ~(1u << (i%8)); }
 static inline bool bm_test(u64 i) { return bitmap[i/8] & (1u << (i%8)); }
 
 void pmm_init(void) {
+    spin_init(&pmm_lock);
     hhdm = boot_info_get()->hhdm_offset;
     struct limine_memmap_response *mm = boot_memmap();
     if (!mm) panic("No memmap");
@@ -67,33 +70,56 @@ void pmm_init(void) {
 }
 
 void *pmm_alloc_page(void) {
+    void *addr = NULL;
+    spin_lock(&pmm_lock);
     for (u64 i = 0; i < total_pages; i++) {
         if (!bm_test(i)) {
             bm_set(i);
             if (free_pages_count) free_pages_count--;
-            void *addr = (void *)(i * PAGE_SIZE + hhdm);
-            u8 *b = (u8 *)addr;
-            for (u64 j = 0; j < PAGE_SIZE; j++) b[j] = 0;
-            return addr;
+            addr = (void *)(i * PAGE_SIZE + hhdm);
+            __builtin_memset(addr, 0, PAGE_SIZE);
+            break;
         }
     }
-    return NULL;
+    spin_unlock(&pmm_lock);
+    return addr;
 }
 
 void pmm_free_page(void *page) {
     u64 phys = (u64)page - hhdm;
     u64 i = phys / PAGE_SIZE;
+    spin_lock(&pmm_lock);
     if (i < total_pages && bm_test(i)) { bm_clear(i); free_pages_count++; }
+    spin_unlock(&pmm_lock);
 }
 
-u64 pmm_free_pages(void) { return free_pages_count; }
+u64 pmm_free_pages(void) {
+    spin_lock(&pmm_lock);
+    u64 n = free_pages_count;
+    spin_unlock(&pmm_lock);
+    return n;
+}
 
 void *pmm_alloc_pages(u64 count) {
     if (count == 0) return NULL;
+    void *addr = NULL;
+    spin_lock(&pmm_lock);
     u64 run = 0, start = 0;
     for (u64 i = 0; i < total_pages; i++) {
-        if (!bm_test(i)) { if (run==0) start=i; run++; if (run>=count){ for(u64 j=start;j<start+count;j++){ bm_set(j); if(free_pages_count)free_pages_count--; } void *addr=(void*)(start*PAGE_SIZE+hhdm); u8*b=(u8*)addr; for(u64 k=0;k<count*PAGE_SIZE;k++)b[k]=0; return addr; } }
-        else run=0;
+        if (!bm_test(i)) {
+            if (run == 0) start = i;
+            run++;
+            if (run >= count) {
+                for (u64 j = start; j < start + count; j++) {
+                    bm_set(j);
+                    if (free_pages_count) free_pages_count--;
+                }
+                addr = (void *)(start * PAGE_SIZE + hhdm);
+                __builtin_memset(addr, 0, count * PAGE_SIZE);
+                break;
+            }
+        } else run = 0;
     }
-    return NULL;
+    spin_unlock(&pmm_lock);
+    return addr;
 }

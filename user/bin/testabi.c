@@ -65,6 +65,16 @@ int main(int argc, char **argv) {
 
     unsigned char rnd[8];
     W("[abi] getrandom="); pn(getrandom(rnd, 8)); W("\n");
+
+    char cwd[64];
+    long n = getcwd(cwd, sizeof(cwd));
+    W("[abi] getcwd="); pn(n); W(" path="); write(1, cwd, (u64)n); W("\n");
+
+    long b0 = brk(0);
+    long b1 = brk((void *)(b0 + 0x2000));
+    long b2 = brk((void *)(b0 + 0x1000));
+    long b3 = brk(0);
+    W("[abi] brk="); pn(b0); W(","); pn(b1); W(","); pn(b2); W(","); pn(b3); W("\n");
     exit(0);
     return 0;
 }
