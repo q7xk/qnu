@@ -20,13 +20,14 @@ u64 elf_load(const u8 *data, u64 size, u64 *entry_out, u64 *pml4_root){
         if(ph->p_type!=PT_LOAD) continue;
         u64 vstart = ph->p_vaddr & ~0xFFFULL;
         u64 vend = (ph->p_vaddr + ph->p_memsz + 0xFFF) & ~0xFFFULL;
+        u64 prot = VM_READ | VM_USER;
+        if (ph->p_flags & PF_W) prot |= VM_WRITE;
+        if (ph->p_flags & PF_X) prot |= VM_EXEC;
         for(u64 va=vstart; va<vend; va+=0x1000){
             void *pg = pmm_alloc_page(); if(!pg) return 0;
             u64 phys = (u64)pg - hhdm;
-            u64 prot = VM_READ | VM_USER;
-            if (ph->p_flags & PF_W) prot |= VM_WRITE;
-            if (ph->p_flags & PF_X) prot |= VM_EXEC;
-            u64 flags = vmm_pte_flags(prot);
+            /* Map writable for the copy; final protections are applied below. */
+            u64 flags = vmm_pte_flags(prot | VM_WRITE);
             if(pml4_root) vmm_map_to(pml4_root, va, phys, flags); else vmm_map(va, phys, flags);
         }
         /* copy */
@@ -38,6 +39,8 @@ u64 elf_load(const u8 *data, u64 size, u64 *entry_out, u64 *pml4_root){
             u8 *dst = (u8*)(ph->p_vaddr + j);
             dst[0]=0;
         }
+        u64 target_cr3 = pml4_root ? ((u64)pml4_root - hhdm) : vmm_current_cr3();
+        vmm_protect(target_cr3, vstart, (vend - vstart) / 0x1000, prot);
     }
     if(entry_out) *entry_out = eh->e_entry;
     return 1;

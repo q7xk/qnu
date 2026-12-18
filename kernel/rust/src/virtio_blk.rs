@@ -31,7 +31,7 @@ struct VringDesc {
     next: u16,
 }
 
-#[repr(C, packed)]
+#[repr(C)]
 struct VringAvail {
     flags: u16,
     idx: u16,
@@ -44,7 +44,7 @@ struct VringUsedElem {
     len: u32,
 }
 
-#[repr(C, packed)]
+#[repr(C)]
 struct VringUsed {
     flags: u16,
     idx: u16,

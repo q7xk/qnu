@@ -6,3 +6,6 @@
 /**/*.img
 /**/*.iso
 .DS_Store
+/.zig-cache/
+/.kdev4/
+*.kdev4

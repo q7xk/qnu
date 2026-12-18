@@ -72,7 +72,7 @@ proc_t *proc_get(int pid) {
     return NULL;
 }
 
-int proc_exec(const char *path, char *const argv[]) {
+int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     vfs_node_t *f = vfs_lookup(path);
     if (!f || f->type != VFS_FILE || !f->data || f->size == 0) {
         log_write("exec: not found\n");
@@ -129,6 +129,26 @@ int proc_exec(const char *path, char *const argv[]) {
     for (int i = 0; i < argc; i++) argv_area[i] = argv_ptrs[i];
     argv_area[argc] = 0;
 
+    int envc = 0;
+    if (envp) while (envp[envc]) envc++;
+    if (envc > 31) envc = 31;
+    u64 env_ptrs[32];
+    for (int i = 0; i < envc; i++) {
+        const char *src = envp[i];
+        int len = 0;
+        while (src[len]) len++;
+        sp -= (u64)len + 1;
+        u8 *dst = (u8 *)sp;
+        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
+        env_ptrs[i] = sp;
+    }
+    env_ptrs[envc] = 0;
+    sp &= ~0xFULL;
+    sp -= (u64)(envc + 1) * 8;
+    u64 *env_area = (u64 *)sp;
+    for (int i = 0; i < envc; i++) env_area[i] = env_ptrs[i];
+    env_area[envc] = 0;
+
     p->entry = entry;
     p->user_rsp = sp;
     p->brk_base = 0x0000000040000000ULL;
@@ -139,6 +159,7 @@ int proc_exec(const char *path, char *const argv[]) {
     task_frame_t *fr = sched_task_frame(slot);
     task_frame_init(fr, entry, sp, true, argc);
     fr->rsi = (u64)argv_area;
+    fr->rdx = (u64)env_area;
     p->kernel_rsp = (u64)fr;
     p->state = PROC_READY;
 
@@ -161,6 +182,10 @@ int proc_fork(void) {
     p->entry = parent->entry;
     p->user_rsp = parent->user_rsp;
     for (int i = 0; i < 32; i++) p->sig_handlers[i] = parent->sig_handlers[i];
+    p->sigmask = parent->sigmask;
+    p->umask = parent->umask;
+    p->fs_base = parent->fs_base;
+    p->gs_base = parent->gs_base;
     p->pending_sigs = 0;
     p->sig_frame = 0;
 
@@ -198,6 +223,13 @@ void proc_exit(int code) {
     if (!current || current->pid <= 0) return;
     current->exit_code = code;
     current->state = PROC_ZOMBIE;
+    if (current->clear_child_tid && user_range_write_ok((void *)current->clear_child_tid, sizeof(u32))) {
+        qnu_stac();
+        *(u32 *)current->clear_child_tid = 0;
+        qnu_clac();
+        proc_wake_futex(current->clear_child_tid);
+        current->clear_child_tid = 0;
+    }
     sched_task_exit(); /* never schedule a zombie's task again */
 
     proc_t *parent = proc_get(current->ppid);
@@ -244,14 +276,32 @@ i64 proc_wait4(int pid, int *status, int options) {
     return 0;
 }
 
+int proc_wake_futex(u64 addr) {
+    int woken = 0;
+    for (int i = 1; i < MAX_PROC; i++) {
+        proc_t *p = &procs[i];
+        if (p->state == PROC_SLEEPING && p->futex_addr == addr) {
+            p->futex_addr = 0;
+            sched_wake_proc(p);
+            woken++;
+        }
+    }
+    return woken;
+}
+
 int proc_rt_sigaction(int sig, u64 act, u64 old, u64 sigsetsize) {
     (void)sigsetsize;
     if (sig < 1 || sig > 31) return -22;
     if (!current) return -3;
-    if (act && !user_range_ok((void *)act, sizeof(u64))) return -14;
-    if (old && !user_range_ok((void *)old, sizeof(u64))) return -14;
-    if (old) *(u64 *)old = current->sig_handlers[sig];
-    if (act) current->sig_handlers[sig] = *(u64 *)act;
+    if (old) {
+        u64 v = current->sig_handlers[sig];
+        if (copy_to_user((void *)old, &v, sizeof(v))) return -14;
+    }
+    if (act) {
+        u64 v;
+        if (copy_from_user(&v, (void *)act, sizeof(v))) return -14;
+        current->sig_handlers[sig] = v;
+    }
     return 0;
 }
 
@@ -272,6 +322,7 @@ void proc_check_signals(void *frame) {
     for (int sig = 1; sig <= 31; sig++) {
         u32 bit = 1u << (sig - 1);
         if (!(pending & bit)) continue;
+        if (sig != QNU_SIGKILL && (current->sigmask & bit)) continue;
         current->pending_sigs &= ~bit;
         u64 handler = current->sig_handlers[sig];
         if (handler == QNU_SIG_IGN) continue;

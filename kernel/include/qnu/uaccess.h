@@ -7,8 +7,9 @@
  * plus write/exec permission when required). */
 bool qnu_user_range_ok(const void *p, u64 len, u64 need);
 
-static inline void qnu_stac(void) { __asm__ volatile("stac" ::: "memory"); }
-static inline void qnu_clac(void) { __asm__ volatile("clac" ::: "memory"); }
+/* SMAP is not enabled (see arch_cpu_init), so AC management is a no-op. */
+static inline void qnu_stac(void) { }
+static inline void qnu_clac(void) { }
 
 static inline bool user_range_ok(const void *p, u64 len) {
     return qnu_user_range_ok(p, len, VM_READ);

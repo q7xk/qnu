@@ -36,9 +36,13 @@ make ARCH=riscv64         # riscv64 scaffold (compiles, minimal)
 - GNU/FreeBSD-like shell builtins retained
 - **Rust conversions**: `string/mem`, `HAL`, `PIT`, `panic/assert`, `CRC32` services implemented in Rust (`kernel/rust/src/lib.rs`)
 - **Zig**: init component in Zig source; Makefile has zig fallback stub when zig toolchain is unavailable
-- **Process/multitasking**: preemptive round-robin scheduling of kernel threads and Ring 3 processes (LAPIC timer ticks), `fork`, blocking `wait4`, per-process fd tables/CWD, address-space clone on fork, exit-status propagation
-- **Signals**: `kill`/`rt_sigaction`/`rt_sigreturn`, default actions plus custom user handlers delivered via a user-mode trampoline
-- **Limitations**: no real TTY/job control or full POSIX signal semantics; no real ext/minix disk FS; no real GNU/FreeBSD ports; SMP AP bring-up is still a scaffold
+- **Process/multitasking**: preemptive round-robin scheduling of kernel threads and Ring 3 processes (PIT tick source), `fork`, blocking `wait4`, per-process fd tables/CWD, address-space clone on fork, exit-status propagation
+- **Signals**: `kill`/`rt_sigaction`/`rt_sigprocmask`/`rt_sigreturn`, default actions plus custom user handlers via a user-mode trampoline
+- **Syscall ABI**: `stat`/`fstat`/`newfstatat`, `lseek`, `mmap`/`mprotect`/`munmap`, `clock_gettime`, `nanosleep`, `poll`/`select`, `futex`, `umask`, `gettid`/`set_tid_address`, `arch_prctl` (FS/GS bases), `socketpair(AF_UNIX)`, `getrandom`, `prctl`
+- **Memory protection**: NX on non-executable user pages, `user_range_ok` validates present/user/write/exec permissions against live page tables, SMEP enabled when supported
+- **Rust storage/FS stack**: block layer + cache, MBR/GPT partition scan, FAT32 read/write/list + full fsck, initramfs CPIO parser, ramfs VFS (subvol/CoW/checksum), mount manager, AHCI/NVMe/virtio-blk drivers and disk discovery all in `kernel/rust/src/`
+- **TTY**: canonical/raw input, echo, signal generation and job control (`kernel/core/tty.c`)
+- **Limitations**: SMAP intentionally disabled (no `stac`/`clac` on all CPUs); no full POSIX realtime signals; no ext4/minix on-disk FS; no GNU/FreeBSD ports; SMP AP bring-up is still a scaffold
 
 ## Project Structure
 

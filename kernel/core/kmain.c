@@ -115,12 +115,9 @@ void kmain(void) {
     shell_init();
     hal_irq_enable();
     lapic_timer_init(100);
-    if (lapic_timer_active()) {
-        extern void pic_set_mask(u8 irq);
-        pic_set_mask(0);                 /* PIT no longer drives the scheduler */
-        ioapic_set_irq(0, 32, true);     /* stop duplicate PIT ticks via IOAPIC */
-    }
-    if (ioapic_active()) { for (u8 i=0;i<16;i++) { extern void pic_set_mask(u8 irq); pic_set_mask(i); } }
+    /* PIT IRQ0 remains the scheduler tick source: it is routed through the
+       IOAPIC and acknowledged in irq_handler. LAPIC timer stays available. */
+    /* The 8259 PIC is left enabled so the PIT tick keeps reaching the CPU. */
 
     /* Hands control to the scheduler; never returns. */
     sched_start();

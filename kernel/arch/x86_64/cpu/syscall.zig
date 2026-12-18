@@ -9,7 +9,6 @@ pub export var syscall_user_rsp: u64 linksection(".bss") = 0;
 pub export fn syscall_entry() callconv(.naked) noreturn {
     asm volatile (
         \\cli
-        \\stac
         \\mov %%rsp, syscall_user_rsp(%%rip)
         \\mov sched_kernel_rsp0(%%rip), %%rsp
         \\pushq $0x1B
@@ -50,7 +49,6 @@ pub export fn syscall_entry() callconv(.naked) noreturn {
         \\call sched_switch_from_interrupt
         \\mov %%rax, %%rsp
         \\1:
-        \\clac
         \\pop %%rax
         \\pop %%rbx
         \\pop %%rcx

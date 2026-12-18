@@ -28,6 +28,17 @@ volatile bool sched_need_switch;
 u64 sched_kernel_rsp0;
 
 extern void tss_set_rsp0(u64 rsp0);
+
+#define MSR_FS_BASE 0xC0000100
+#define MSR_GS_BASE 0xC0000101
+static inline u64 qnu_rdmsr(u32 msr) {
+    u32 lo, hi; __asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(msr));
+    return ((u64)hi << 32) | lo;
+}
+static inline void qnu_wrmsr(u32 msr, u64 v) {
+    u32 lo = (u32)v, hi = (u32)(v >> 32);
+    __asm__ volatile("wrmsr"::"a"(lo),"d"(hi),"c"(msr));
+}
 extern void sched_jump_to_task(u64 frame_rsp);
 extern u64 pit_get_ticks(void);
 
@@ -212,6 +223,10 @@ u64 sched_switch_from_interrupt(u64 current_rsp) {
     if (!sched_need_switch && current->state == TASK_RUNNING) return current_rsp;
 
     task_t *prev = current;
+    if (prev->proc && prev->proc->pid > 0) {
+        prev->proc->fs_base = qnu_rdmsr(MSR_FS_BASE);
+        prev->proc->gs_base = qnu_rdmsr(MSR_GS_BASE);
+    }
     task_t *next = prev->next;
     for (int i = 0; i <= MAX_TASKS && next; i++) {
         if (next->state == TASK_READY || next->state == TASK_RUNNING) break;
@@ -226,6 +241,8 @@ u64 sched_switch_from_interrupt(u64 current_rsp) {
         sched_kernel_rsp0 = next->kernel_stack_top;
         tss_set_rsp0(next->kernel_stack_top);
         vmm_switch(next->cr3);
+        qnu_wrmsr(MSR_FS_BASE, next->proc && next->proc->pid > 0 ? next->proc->fs_base : 0);
+        qnu_wrmsr(MSR_GS_BASE, next->proc && next->proc->pid > 0 ? next->proc->gs_base : 0);
         proc_set_current(next->proc ? next->proc : proc_kernel());
     }
     sched_need_switch = false;

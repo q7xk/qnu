@@ -41,28 +41,26 @@ const pop_regs =
 ;
 
 export fn common_isr_stub() callconv(.naked) noreturn {
-    asm volatile (
-        push_regs ++
+    asm volatile (push_regs ++ "\n" ++
             \\mov %%rsp, %%rdi
             \\call isr_handler
             \\mov %%rsp, %%rdi
             \\call sched_switch_from_interrupt
             \\mov %%rax, %%rsp
-        ++ pop_regs ++
+        ++ "\n" ++ pop_regs ++ "\n" ++
             \\add $16, %%rsp
             \\iretq
     );
 }
 
 export fn common_irq_stub() callconv(.naked) noreturn {
-    asm volatile (
-        push_regs ++
+    asm volatile (push_regs ++ "\n" ++
             \\mov %%rsp, %%rdi
             \\call irq_handler
             \\mov %%rsp, %%rdi
             \\call sched_switch_from_interrupt
             \\mov %%rax, %%rsp
-        ++ pop_regs ++
+        ++ "\n" ++ pop_regs ++ "\n" ++
             \\add $16, %%rsp
             \\iretq
     );
@@ -94,4 +92,19 @@ comptime {
         );
         asm (body);
     }
+
+    // Stub tables referenced by arch/idt.c (idt_init)
+    asm (".global isr_stub_table\nisr_stub_table:");
+    for (0..32) |i| {
+        asm (std.fmt.comptimePrint("\n    .quad isr{d}", .{i}));
+    }
+    asm ("\n");
+    asm (".global irq_stub_table\nirq_stub_table:");
+    for (0..16) |i| {
+        asm (std.fmt.comptimePrint("\n    .quad irq{d}", .{i}));
+    }
+    asm ("\n");
+
+    // Vector 48 = syscall entry, referenced by arch/idt.c
+    asm (".global isr48\nisr48:\n    pushq $0\n    pushq $48\n    jmp common_isr_stub\n");
 }
