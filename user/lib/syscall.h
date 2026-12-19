@@ -38,4 +38,6 @@ static inline i64 futex(void*u,int op,int val){return sys3(202,(i64)u,op,val);}
 static inline i64 rt_sigprocmask(int how,void*set,void*old,u64 sz){return sys4(14,how,(i64)set,(i64)old,sz);}
 static inline i64 arch_prctl(int code,void*p){return sys2(158,code,(i64)p);}
 static inline i64 getrandom(void*b,u64 n){return sys2(318,(i64)b,n);}
+static inline i64 getcwd(char*b,u64 n){return sys2(79,(i64)b,n);}
+static inline i64 brk(void*p){return sys1(12,(i64)p);}
 #endif

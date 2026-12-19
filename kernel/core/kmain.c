@@ -83,7 +83,7 @@ void kmain(void) {
     vfs_mkdir("/home");
     vfs_subvol_create("/home/kullanici");
     vfs_create("/home/kullanici/readme.txt", VFS_FILE);
-    vfs_write(vfs_lookup("/home/kullanici/readme.txt"), 0, "QNU btrfs-like ramfs\n", 22);
+    vfs_write(vfs_lookup("/home/kullanici/readme.txt"), 0, "QNU btrfs-like ramfs\n", 21);
     vfs_create("/hello.txt", VFS_FILE);
     vfs_write(vfs_lookup("/hello.txt"), 0, "Hello from QNU ramfs\n", 21);
     { extern void userland_install(void); userland_install(); }

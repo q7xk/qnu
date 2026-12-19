@@ -278,14 +278,19 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             p->readers = 1; p->writers = 1;
             int r = fd_alloc_pipe(cur, p, QNU_FD_PIPE_R);
             int w = fd_alloc_pipe(cur, p, QNU_FD_PIPE_W);
-            if (r < 0 || w < 0) return -1;
+            if (r < 0 || w < 0) {
+                if (r >= 0) cur->fds[r].used = false;
+                if (w >= 0) cur->fds[w].used = false;
+                kfree(p);
+                return -1;
+            }
             pfd[0] = r; pfd[1] = w;
             return 0;
         }
         case 32: { /* dup */
             int old = (int)a1;
             if (old < 0 || old >= MAX_FD || !cur->fds[old].used) return -1;
-            for (int i = 0; i < MAX_FD; i++)
+            for (int i = 3; i < MAX_FD; i++) /* never reuse stdin/stdout/stderr */
                 if (!cur->fds[i].used) { cur->fds[i] = cur->fds[old]; return i; }
             return -1;
         }
@@ -297,21 +302,27 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             cur->fds[neu] = cur->fds[old];
             return neu;
         }
-        case 12: { /* brk */
+        case 12: { /* brk - supports both growth and shrink, keeps exact value */
             if (!cur || cur->pid <= 0) return -1;
-            if (a1 == 0) return (i64)cur->brk;
+            u64 old = cur->brk;
+            if (a1 == 0) return (i64)old;
             u64 newbrk = a1;
-            if (newbrk < cur->brk_base) return (i64)cur->brk;
+            if (newbrk < cur->brk_base) return (i64)old;
             u64 hhdm = boot_info_get()->hhdm_offset;
-            while (cur->brk < newbrk) {
-                void *pg = pmm_alloc_page();
-                if (!pg) break;
-                vmm_map_to((u64 *)(cur->cr3 + hhdm), cur->brk & ~0xFFFULL,
-                           (u64)pg - hhdm, vmm_pte_flags(VM_READ | VM_WRITE | VM_USER));
-                cur->brk = (cur->brk + 0x1000) & ~0xFFFULL;
+            u64 old_top = (old + 0xFFF) & ~0xFFFULL;
+            u64 new_top = (newbrk + 0xFFF) & ~0xFFFULL;
+            if (new_top > old_top) {
+                for (u64 va = old_top; va < new_top; va += 0x1000) {
+                    void *pg = pmm_alloc_page();
+                    if (!pg) return (i64)cur->brk;
+                    vmm_map_to((u64 *)(cur->cr3 + hhdm), va, (u64)pg - hhdm,
+                               vmm_pte_flags(VM_READ | VM_WRITE | VM_USER));
+                }
+            } else if (new_top < old_top) {
+                vmm_unmap(cur->cr3, new_top, (old_top - new_top) / 0x1000);
             }
-            if (cur->brk < newbrk) cur->brk = newbrk;
-            return (i64)cur->brk;
+            cur->brk = newbrk;
+            return (i64)newbrk;
         }
         case 39: return cur ? cur->pid : 1;
         case 57: /* fork */
@@ -348,13 +359,13 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             for (int i = 0; ma[i] && i < 64; i++) u->machine[i] = ma[i];
             return 0;
         }
-        case 79: { /* getcwd */
+        case 79: { /* getcwd - returns the number of bytes written */
             char *buf = (char *)a1; u64 len = a2;
-            if (len > 0 && !user_range_ok(buf, len)) return -14;
+            if (len > 0 && !user_range_write_ok(buf, len)) return -14;
             int i = 0;
             while (cur->cwd[i] && (u64)i + 1 < len) { buf[i] = cur->cwd[i]; i++; }
             buf[i] = 0;
-            return (i64)buf;
+            return (i64)i;
         }
         case 80: { /* chdir */
             const char *p = (const char *)a1;

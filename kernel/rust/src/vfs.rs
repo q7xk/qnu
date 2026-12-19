@@ -248,13 +248,15 @@ unsafe fn clone_node(src: *mut VfsNode, parent: *mut VfsNode) -> *mut VfsNode {
         return core::ptr::null_mut();
     }
     (*n).size = (*src).size;
-    (*n).cap = (*src).cap;
     (*n).checksum = (*src).checksum;
     (*n).parent = parent;
-    if !(*src).data.is_null() && (*src).cap > 0 {
-        (*n).data = kmalloc((*src).cap as usize);
+    /* Copy only the live bytes, not the whole spare capacity. */
+    let bytes = (*src).size as usize;
+    if !(*src).data.is_null() && bytes > 0 {
+        (*n).data = kmalloc(bytes);
         if !(*n).data.is_null() {
-            core::ptr::copy_nonoverlapping((*src).data, (*n).data, (*src).cap as usize);
+            core::ptr::copy_nonoverlapping((*src).data, (*n).data, bytes);
+            (*n).cap = bytes as u32;
         }
     }
     let mut prev: *mut VfsNode = core::ptr::null_mut();
@@ -352,6 +354,7 @@ pub unsafe extern "C" fn vfs_write(
             return -1;
         }
         core::ptr::copy_nonoverlapping((*n).data, nd, (*n).cap as usize);
+        kfree((*n).data); /* CoW replaces the old, private buffer */
         (*n).data = nd;
         (*n).cap = nc;
     } else if need > (*n).cap as u64 {
@@ -365,6 +368,7 @@ pub unsafe extern "C" fn vfs_write(
         }
         if !(*n).data.is_null() && (*n).cap > 0 {
             core::ptr::copy_nonoverlapping((*n).data, nd, (*n).cap as usize);
+            kfree((*n).data);
         }
         (*n).data = nd;
         (*n).cap = nc;
@@ -375,7 +379,8 @@ pub unsafe extern "C" fn vfs_write(
     if need > (*n).size {
         (*n).size = need;
     }
-    (*n).checksum = rust_crc32((*n).data, (*n).size);
+    /* Defer CRC32 to vfs_checksum/ls/info instead of hashing on every write. */
+    (*n).checksum = 0;
     len as i32
 }
 
@@ -396,6 +401,7 @@ pub unsafe extern "C" fn vfs_ls(path: *const u8) {
         return;
     }
     if (*d).node_type != VFS_DIR {
+        vfs_checksum(d);
         let cow = if ((*d).flags & VFS_COW) != 0 {
             b"[cow]\0".as_ptr()
         } else {
@@ -450,6 +456,7 @@ pub unsafe extern "C" fn vfs_info(path: *const u8) {
     } else {
         b"file\0".as_ptr()
     };
+    vfs_checksum(n);
     log_printf(
         b"name=%s type=%s flags=%x size=%lu checksum=%x\n\0".as_ptr(),
         (*n).name.as_ptr(),
@@ -487,6 +494,23 @@ pub unsafe extern "C" fn vfs_readdir(
     0
 }
 
+/* Recursively release a node's data buffer and the node itself. */
+unsafe fn free_node(n: *mut VfsNode) {
+    if n.is_null() || n == &mut ROOT as *mut VfsNode {
+        return;
+    }
+    let mut c = (*n).children;
+    while !c.is_null() {
+        let next = (*c).next;
+        free_node(c);
+        c = next;
+    }
+    if !(*n).data.is_null() {
+        kfree((*n).data);
+    }
+    kfree(n as *mut u8);
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn vfs_remove(path: *const u8) -> i32 {
     let n = vfs_lookup(path);
@@ -506,6 +530,7 @@ pub unsafe extern "C" fn vfs_remove(path: *const u8) -> i32 {
             } else {
                 (*dir).children = (*c).next;
             }
+            free_node(n);
             return 0;
         }
         prev = c;
@@ -550,6 +575,30 @@ pub unsafe extern "C" fn vfs_rename(src: *const u8, dst: *const u8) -> i32 {
     let ndir = vfs_lookup(parent.as_ptr());
     if ndir.is_null() || (*ndir).node_type != VFS_DIR {
         return -1;
+    }
+    /* Overwriting an existing target must release its data and node. */
+    let existing = vfs_lookup(dst);
+    if !existing.is_null() && existing != n {
+        let ep = (*existing).parent;
+        let mut ep_prev: *mut VfsNode = core::ptr::null_mut();
+        let mut ec = if ep.is_null() {
+            core::ptr::null_mut()
+        } else {
+            (*ep).children
+        };
+        while !ec.is_null() {
+            if ec == existing {
+                if ep_prev.is_null() {
+                    (*ep).children = (*ec).next;
+                } else {
+                    (*ep_prev).next = (*ec).next;
+                }
+                break;
+            }
+            ep_prev = ec;
+            ec = (*ec).next;
+        }
+        free_node(existing);
     }
     let mut prev: *mut VfsNode = core::ptr::null_mut();
     let mut c = (*(*n).parent).children;

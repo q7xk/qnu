@@ -18,25 +18,28 @@ static u64 kernel_cr3;
 static inline u64 read_cr3(void) { u64 v; __asm__ volatile("mov %%cr3,%0":"=r"(v)); return v; }
 static inline void write_cr3(u64 v) { __asm__ volatile("mov %0,%%cr3"::"r"(v):"memory"); }
 
-static u64 *get_next(u64 *table, u64 idx, bool alloc) {
+/* Intermediate tables carry PTE_USER only for user-accessible mappings.
+ * Kernel-only mappings stay supervisor-only at every paging level. */
+static u64 *get_next(u64 *table, u64 idx, bool alloc, bool user) {
     if (table[idx] & PTE_PRESENT)
         return (u64 *)((table[idx] & ADDR_MASK) + hhdm);
     if (!alloc) return NULL;
     void *p = pmm_alloc_page();
     if (!p) return NULL;
-    table[idx] = ((u64)p - hhdm) | PTE_PRESENT | PTE_WRITE | PTE_USER;
+    table[idx] = ((u64)p - hhdm) | PTE_PRESENT | PTE_WRITE | (user ? PTE_USER : 0);
     return (u64 *)p;
 }
 
-/* Return the leaf PTE for virt, or NULL when any level is absent. */
+/* Return the leaf PTE for virt, or NULL when any level is absent.
+ * Used for user-space ranges, so intermediate tables are user-accessible. */
 static u64 *vmm_walk(u64 cr3, u64 virt, bool alloc) {
     if (!cr3) return NULL;
     u64 *root = (u64 *)(cr3 + hhdm);
-    u64 *pdpt = get_next(root, (virt >> 39) & 0x1FF, alloc);
+    u64 *pdpt = get_next(root, (virt >> 39) & 0x1FF, alloc, true);
     if (!pdpt) return NULL;
-    u64 *pd = get_next(pdpt, (virt >> 30) & 0x1FF, alloc);
+    u64 *pd = get_next(pdpt, (virt >> 30) & 0x1FF, alloc, true);
     if (!pd) return NULL;
-    u64 *pt = get_next(pd, (virt >> 21) & 0x1FF, alloc);
+    u64 *pt = get_next(pd, (virt >> 21) & 0x1FF, alloc, true);
     if (!pt) return NULL;
     return &pt[(virt >> 12) & 0x1FF];
 }
@@ -124,9 +127,10 @@ void vmm_map_to(u64 *pml4_root, u64 virt, u64 phys, u64 flags) {
     u64 pdpt_i = (virt >> 30) & 0x1FF;
     u64 pd_i   = (virt >> 21) & 0x1FF;
     u64 pt_i   = (virt >> 12) & 0x1FF;
-    u64 *pdpt = get_next(pml4_root, pml4_i, true);
-    u64 *pd   = get_next(pdpt, pdpt_i, true);
-    u64 *pt   = get_next(pd, pd_i, true);
+    bool user = (flags & PTE_USER) != 0;
+    u64 *pdpt = get_next(pml4_root, pml4_i, true, user);
+    u64 *pd   = get_next(pdpt, pdpt_i, true, user);
+    u64 *pt   = get_next(pd, pd_i, true, user);
     if (!pdpt || !pd || !pt) panic("VMM map: out of memory");
     pt[pt_i] = (phys & ADDR_MASK) | flags | PTE_PRESENT;
     __asm__ volatile("invlpg (%0)" :: "r"(virt) : "memory");
