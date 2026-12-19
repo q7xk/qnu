@@ -1,52 +1,54 @@
 # QNU Roadmap
 
-## 0.0.9 (current)
+## 0.1 (released)
 
-- [x] UEFI boot via Limine
-- [x] Core C kernel initialization
-- [x] NASM CPU/interrupt/context stubs
-- [x] Rust `no_std` component
-- [x] Zig freestanding component
-- [x] GDT/IDT/exception handling
-- [x] PMM/VMM/heap
-- [x] PIC + PIT + keyboard IRQ
-- [x] Basic kernel scheduler foundation
+### Boot and core
+- [x] Limine UEFI/BIOS boot, x86_64 entry, GDT/TSS, IDT, exception and IRQ stubs
+- [x] Serial/framebuffer console and kernel shell
+- [x] ACPI table discovery, CPUID detection, PCI enumeration
+- [x] LAPIC and IOAPIC init, PIT tick source, keyboard routing
 
-## 0.0.9 (current)
+### Memory and safety
+- [x] PMM bitmap allocator with spinlocks
+- [x] VMM with per-process address spaces, NX and page-table-based user-range validation
+- [x] Free-list heap with spinlocks (slab path removed)
+- [x] SMEP when supported; SMAP intentionally disabled
 
-- [x] ACPI RSDP/XSDT parsing and table enumeration
-- [x] CPUID CPU vendor/feature detection
-- [x] LAPIC detection and initialization (MMIO mapping, SVR/EOI)
-- [x] Serial debug shell (help/version/mem/cpu/acpi/ticks/reboot/clear)
-- [x] Keyboard input routed to shell
-- [x] Memory stats reporting (PMM free pages, boot memory totals)
-- [~] APIC timer (calibration/fallback groundwork; PIT still drives scheduler)
-- [ ] Robust kernel heap (slab/buddy/hybrid)
-- [ ] Full SMP bring-up
+### Processes and ABI
+- [x] Kernel threads and preemptive Ring 3 scheduling
+- [x] `fork`, `execve` (argv/envp), blocking `wait4`, exit-status propagation
+- [x] Per-process FD tables and CWD
+- [x] Signals: `kill`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigreturn`, user trampoline
+- [x] Extended syscall ABI: stat family, lseek, mmap/mprotect/munmap, clock, sleep, poll/select, futex, umask, gettid/set_tid_address, arch_prctl, socketpair, getrandom, prctl
 
-## 0.0.9 (current)
+### Storage and filesystems (Rust)
+- [x] Block layer + cache, MBR/GPT partition scanning
+- [x] AHCI, NVMe, VirtIO-blk, RAM disk drivers
+- [x] RAMFS VFS with subvolumes, CoW, lazy CRC32 checksums, snapshots
+- [x] FAT32 read/write/list and full `fsck`
+- [x] CPIO `newc` initramfs loader
 
-- [x] MADT parsing (LAPIC/IOAPIC/CPU count)
-- [x] PCI bus enumeration (config space scan, shell `pci`)
-- [x] Memory map and heap stats shell commands (`memmap`, `heap`)
-- [x] Keyboard shift/capslock handling
-- [x] Shell command set expanded
-- [~] LAPIC timer calibrated groundwork (PIT still drives scheduler)
-- [ ] IOAPIC IRQ routing
-- [ ] HPET/APIC timer as scheduler source
+### Devices and userland
+- [x] TTY canonical/raw modes, echo, job-control signals
+- [x] USB core/xHCI/EHCI/HID groundwork
+- [x] Early in-kernel networking stack (VirtIO-net, Ethernet/ARP/IPv4/UDP/TCP)
+- [x] Minimal static ELF utilities and syscall wrappers
+- [x] Userland tests: ABI, fork/wait, signal handler
 
-## 0.0.9 (current)
+## 0.2 (in progress)
 
-- [x] LAPIC timer calibrated; PIT kept as scheduler tick source (LAPIC vector delivery unavailable in QEMU)
-- [x] IOAPIC initialized and keyboard IRQ routed via IOAPIC
-- [x] Heap improved with slab+free-list allocator
-- [x] VFS foundation with ramfs (/, /hello.txt, ls/cat)
-- [x] Syscall interface initialized (MSR LSTAR/STAR/SFMASK, dispatch table)
-- [x] Basic fd table and syscall handlers (read/write/open/close/getpid/exit)
-- [x] Timer/scheduler improved (0.0.9): sleep/wakeup, uptime/ps, sched tick tracking
-- [x] Btrfs-like ramfs foundations (subvol, CoW, checksum, snapshot)
-- [x] Unix-like process structure: per-process fd/CWD, preemptive Ring 3 scheduling, fork/wait4, basic signals with user handlers
-- [x] Ring 3 usermode, ELF loader, fork/exec/wait
-- [ ] Disk drivers (AHCI/NVMe), persistent FS
-- [ ] SMP bring-up
-- [ ] Networking, USB, graphics, sound
+- [ ] Complete SMP AP bring-up and per-CPU scheduling
+- [ ] Make the LAPIC timer the primary scheduler tick source
+- [ ] Wire the in-kernel network stack to socket syscalls
+- [ ] Improve USB device support and storage robustness on real hardware
+- [ ] Expand automated tests beyond the QEMU boot smoke test
+- [ ] Make AArch64 and RISC-V 64 bootable beyond scaffold stage
+
+## Later
+
+- [ ] Persistent root filesystem and broader filesystem support
+- [ ] Full POSIX signal semantics and threading
+- [ ] Richer userland, graphics and audio
+- [ ] Hardware validation outside emulated environments
+
+See [README.md](README.md) for the current feature summary and known limitations.
