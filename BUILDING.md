@@ -1,50 +1,90 @@
-# Building QNU
+# Building QNU 0.1
 
-## Dependencies
+QNU is built with a freestanding LLVM/Rust/Zig toolchain. The instructions below assume a Linux host. All outputs go to `build/<arch>/`.
 
-- `clang` (freestanding C compiler)
-- `ld.lld`
-- `nasm`
-- `rustc` with `x86_64-unknown-none` target
-- `zig` (0.15.x tested)
-- `mtools`
-- `qemu-system-x86_64`
-- OVMF/edk2 x64 firmware
-- Limine boot files (`/usr/share/limine/BOOTX64.EFI`)
+## Requirements
 
-## Build
+| Tool | Purpose | Notes |
+| --- | --- | --- |
+| `clang` | C11 freestanding compilation | Built with `-ffreestanding -fno-pic -mcmodel=kernel` |
+| `ld.lld` | Linking | Linker scripts are in `linker/` |
+| `rustc` | Rust `staticlib` | Requires the `x86_64-unknown-none` target; `panic=abort` |
+| `zig` 0.15.x | Low-level objects | Boot entry, GDT flush, context switch, syscall and ISR/IRQ stubs |
+| `mtools` | FAT image creation | `mformat`, `mmd`, `mcopy` |
+| `xorriso` | ISO creation | Used by the `*.iso` target |
+| Limine | Bootloader files | `BOOTX64.EFI`, BIOS files under `/usr/share/limine` by default |
+| `qemu-system-x86_64`, OVMF | Boot testing | Only needed for `scripts/test_boot.sh` or `make run` |
 
-```bash
-make
+NASM is no longer required: assembly is expressed as Zig naked functions.
+
+## Build the kernel
+
+```sh
+make ARCH=x86_64
 ```
 
-Override tool paths if needed:
+Output: `build/x86_64/qnu.elf`
 
-```bash
-make NASM=/path/to/nasm ZIG=/path/to/zig
+Useful overrides:
+
+```sh
+make ARCH=x86_64 \
+  CC=clang \
+  RUSTC=/path/to/rustc \
+  ZIG=/path/to/zig \
+  NASM=/path/to/nasm
 ```
 
-## Create boot image
+`NASM` is retained for compatibility but unused by the x86_64 build.
 
-```bash
-make build/qnu.img
+## Build bootable images
+
+```sh
+make ARCH=x86_64 build/x86_64/qnu.img   # UEFI FAT disk image (64 MiB)
+make ARCH=x86_64 build/x86_64/qnu.iso   # BIOS + UEFI ISO
 ```
 
-## Run in QEMU (UEFI)
+The image target expects Limine files in `/usr/share/limine`; adjust the Makefile or install the files there for your distribution.
 
-```bash
-make run QEMU=qemu-system-x86_64 OVMF=/path/to/OVMF_CODE.fd OVMF_VARS=/path/to/OVMF_VARS.fd
+## Userland
+
+The in-tree static ELF utilities are built separately:
+
+```sh
+bash scripts/build_userland.sh
 ```
+
+The script produces `build/user/<name>.elf` and uses `user/lib/start.c` plus `user/lib/syscall.h`. Their bytes are embedded in `kernel/core/userland_bins.c` and installed into VFS `/bin` by `userland_install()`.
+
+## Testing hooks
+
+The kernel supports compile-time auto-run hooks used by the QEMU tests:
+
+```sh
+make ARCH=x86_64 CC='clang -DQNU_TEST_AUTOEXEC'   # exec /bin/hello at shell init
+make ARCH=x86_64 CC='clang -DQNU_TEST_FORK'       # exec /bin/testfork
+make ARCH=x86_64 CC='clang -DQNU_TEST_SIG'        # exec /bin/testsig
+make ARCH=x86_64 CC='clang -DQNU_TEST_ABI'        # exec /bin/testabi
+```
+
+See [docs/TESTING.md](docs/TESTING.md) for what each test verifies.
+
+## Run in QEMU
+
+The `run` target and `scripts/test_boot.sh` contain environment-specific default paths for QEMU, OVMF and shared libraries. Provide these for your host, or edit the script, then run:
+
+```sh
+./scripts/test_boot.sh
+```
+
+Serial output is written to COM1; capture with `-serial stdio`.
 
 ## Clean
 
-```bash
+```sh
 make clean
 ```
 
-## Notes
+## Other architectures
 
-- The build targets freestanding `x86_64`.
-- Rust is compiled as `staticlib` with `panic=abort`.
-- Zig is compiled as a freestanding object with `-mcmodel=kernel`.
-- The resulting kernel is linked into `build/qnu.elf`.
+`make ARCH=aarch64`, `riscv64` and the other selectors in the Makefile compile scaffolds only. They do not produce usable kernels; x86_64 is the supported target for 0.1.

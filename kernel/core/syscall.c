@@ -346,8 +346,8 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
         case 63: { /* uname */
             struct { char sysname[65], nodename[65], release[65], version[65], machine[65]; } *u = (void *)a1;
             if (!user_range_ok(u, sizeof(*u))) return -14;
-            const char *sn = "QNU", *nn = "qnu", *rl = "0.0.9";
-            const char *ver = "QNU 0.0.9", *ma = "x86_64";
+            const char *sn = "QNU", *nn = "qnu", *rl = "0.1";
+            const char *ver = "QNU 0.1", *ma = "x86_64";
             for (int i = 0; i < 65; i++) {
                 u->sysname[i] = 0; u->nodename[i] = 0; u->release[i] = 0;
                 u->version[i] = 0; u->machine[i] = 0;
