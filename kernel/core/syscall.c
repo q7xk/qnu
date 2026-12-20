@@ -31,6 +31,22 @@ void syscall_init(void) {
 
 void syscall_set_kernel_rsp(u64 rsp) { (void)rsp; }
 
+/* Drop one reference to an FD slot's backing object. */
+static void fd_release(proc_t *p, int fd) {
+    if (fd < 0 || fd >= MAX_FD || !p->fds[fd].used) return;
+    if (p->fds[fd].pipe) {
+        pipe_t *pp = (pipe_t *)p->fds[fd].pipe;
+        if (p->fds[fd].type == QNU_FD_PIPE_R) pp->readers--;
+        else if (p->fds[fd].type == QNU_FD_PIPE_W) pp->writers--;
+        if (pp->readers <= 0 && pp->writers <= 0) kfree(pp);
+    }
+    if (p->fds[fd].node) vfs_node_put(p->fds[fd].node);
+    p->fds[fd].used = false;
+    p->fds[fd].node = NULL;
+    p->fds[fd].pipe = NULL;
+    p->fds[fd].off = 0;
+}
+
 static int fd_alloc_file(proc_t *p, vfs_node_t *n) {
     for (int i = 3; i < MAX_FD; i++) {
         if (!p->fds[i].used) {
@@ -39,6 +55,7 @@ static int fd_alloc_file(proc_t *p, vfs_node_t *n) {
             p->fds[i].node = n;
             p->fds[i].off = 0;
             p->fds[i].pipe = NULL;
+            vfs_node_get(n);
             return i;
         }
     }
@@ -234,8 +251,9 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             if ((node->flags & VFS_DEV) && (!cur || cur->uid != 0)) return -13;
             return fd_alloc_file(cur, node);
         }
+
         case 3: { /* close */
-            if (a1 < MAX_FD) cur->fds[a1].used = false;
+            fd_release(cur, (int)a1);
             return 0;
         }
         case 5: { /* fstat */

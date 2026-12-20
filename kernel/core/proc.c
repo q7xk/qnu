@@ -16,6 +16,10 @@ static const u8 sig_trampoline[] = {
     0x48, 0xC7, 0xC0, 0x0F, 0x00, 0x00, 0x00, 0x0F, 0x05
 };
 
+/* proc_exec expects kernel pointers (caller copies user argv/envp first).
+ * Cap per-string length to bound any kernel-side read. */
+#define MAX_ARG_LEN 4095
+
 static inline u64 hhdm(void) { return boot_info_get()->hhdm_offset; }
 
 static bool fatal_signal(int sig) {
@@ -56,7 +60,10 @@ proc_t *proc_alloc(const char *name) {
         p->wait_pid = -1;
         for (int j = 0; j < 31 && name[j]; j++) p->name[j] = name[j];
         if (current) {
-            for (int j = 0; j < PROC_FD_MAX; j++) p->fds[j] = current->fds[j];
+            for (int j = 0; j < PROC_FD_MAX; j++) {
+                p->fds[j] = current->fds[j];
+                if (p->fds[j].used && p->fds[j].node) vfs_node_get(p->fds[j].node);
+            }
             for (int j = 0; j < 127 && current->cwd[j]; j++) p->cwd[j] = current->cwd[j];
         } else {
             p->cwd[0] = '/';
@@ -80,6 +87,20 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     }
     proc_t *p = proc_alloc(path);
     if (!p) { log_write("exec: no proc slot\n"); return -12; }
+
+    /* fd_alloc* starts at fd 3, so nothing ever installs stdin/stdout/stderr.
+     * Install /dev/null as fds 0/1/2 so programs have working standard streams. */
+    {
+        vfs_node_t *null = vfs_lookup("/dev/null");
+        for (int fd = 0; fd < 3; fd++) {
+            p->fds[fd].used = true;
+            p->fds[fd].type = QNU_FD_FILE;
+            p->fds[fd].node = null;
+            p->fds[fd].off = 0;
+            p->fds[fd].pipe = NULL;
+            if (null) vfs_node_get(null);
+        }
+    }
 
     u64 cr3 = vmm_new_address_space();
     if (!cr3) { p->state = PROC_UNUSED; return -12; }
@@ -116,7 +137,8 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     for (int i = 0; i < argc; i++) {
         const char *src = args[i];
         int len = 0;
-        while (src[len]) len++;
+        while (len < MAX_ARG_LEN && src[len]) len++;
+        if (len == MAX_ARG_LEN) { p->state = PROC_UNUSED; vmm_switch(old_cr3); return -7; } /* E2BIG */
         sp -= (u64)len + 1;
         u8 *dst = (u8 *)sp;
         for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
@@ -136,7 +158,8 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     for (int i = 0; i < envc; i++) {
         const char *src = envp[i];
         int len = 0;
-        while (src[len]) len++;
+        while (len < MAX_ARG_LEN && src[len]) len++;
+        if (len == MAX_ARG_LEN) { p->state = PROC_UNUSED; vmm_switch(old_cr3); return -7; }
         sp -= (u64)len + 1;
         u8 *dst = (u8 *)sp;
         for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
@@ -217,6 +240,12 @@ void proc_release_resources(proc_t *p) {
     sched_free_task(p->task_slot);
     p->task_slot = -1;
     p->state = PROC_UNUSED;
+
+    /* Drop vfs_node references held by this proc's FDs so the last holder
+     * (across fork/dup) frees the node. Per-FD pipe/node puts are also done
+     * in fd_release on close. */
+    for (int i = 0; i < PROC_FD_MAX; i++)
+        if (p->fds[i].used && p->fds[i].node) vfs_node_put(p->fds[i].node);
 }
 
 void proc_exit(int code) {
