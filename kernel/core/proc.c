@@ -79,6 +79,84 @@ proc_t *proc_get(int pid) {
     return NULL;
 }
 
+/* Load an ELF image + initial stack into the address space selected
+ * by `cr3` (caller must have switched CR3 to it). On failure returns a
+ * negative errno and leaves cleanup (switch back + destroy) to the
+ * caller. On success the SysV entry stack is at *sp_out. */
+static int load_user_image(vfs_node_t *f, const char *path, char *const argv[],
+                           char *const envp[], u64 cr3,
+                           u64 *entry_out, u64 *sp_out, int *argc_out,
+                           u64 **argv_area_out, u64 **env_area_out) {
+    u64 *pml4_root = (u64 *)(cr3 + hhdm());
+    u64 entry = 0;
+    if (!elf_load(f->data, f->size, &entry, pml4_root)) return -8; /* ENOEXEC */
+    vmm_map_trampoline(cr3, QNU_SIG_TRAMPOLINE_VA, sig_trampoline, sizeof(sig_trampoline));
+
+    u64 ustack_top = 0x00007FFFFFFFE000ULL;
+    for (int i = 0; i < 16; i++) {
+        void *pg = pmm_alloc_page();
+        if (!pg) return -12;
+        vmm_map_to(pml4_root, ustack_top - (u64)(i + 1) * 0x1000,
+                   (u64)pg - hhdm(), vmm_pte_flags(VM_READ | VM_WRITE | VM_USER));
+    }
+
+    int argc = 0;
+    if (argv) while (argv[argc]) argc++;
+    if (argc > 31) argc = 31;
+    const char *args[32];
+    if (argc == 0) { args[0] = path; argc = 1; }
+    else for (int i = 0; i < argc; i++) args[i] = argv[i];
+    args[argc] = NULL;
+
+    u64 sp = ustack_top - 4096;
+    u64 argv_ptrs[32];
+    for (int i = 0; i < argc; i++) {
+        const char *src = args[i];
+        int len = 0;
+        while (len < MAX_ARG_LEN && src[len]) len++;
+        if (len == MAX_ARG_LEN) return -7; /* E2BIG */
+        sp -= (u64)len + 1;
+        u8 *dst = (u8 *)sp;
+        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
+        argv_ptrs[i] = sp;
+    }
+    argv_ptrs[argc] = 0;
+
+    int envc = 0;
+    if (envp) while (envp[envc]) envc++;
+    if (envc > 31) envc = 31;
+    u64 env_ptrs[32];
+    for (int i = 0; i < envc; i++) {
+        const char *src = envp[i];
+        int len = 0;
+        while (len < MAX_ARG_LEN && src[len]) len++;
+        if (len == MAX_ARG_LEN) return -7;
+        sp -= (u64)len + 1;
+        u8 *dst = (u8 *)sp;
+        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
+        env_ptrs[i] = sp;
+    }
+    env_ptrs[envc] = 0;
+    /* SysV process-entry stack: [argc][argv...][NULL][envp...][NULL]
+     * [AT_NULL, 0] — see user/lib/start.c. */
+    sp &= ~0xFULL;
+    sp -= (u64)(1 + (argc + 1) + (envc + 1) + 2) * 8;
+    u64 *area = (u64 *)sp;
+    area[0] = (u64)argc;
+    for (int i = 0; i < argc; i++) area[1 + i] = argv_ptrs[i];
+    area[1 + argc] = 0;
+    for (int i = 0; i < envc; i++) area[2 + argc + i] = env_ptrs[i];
+    area[2 + argc + envc] = 0;
+    area[3 + argc + envc] = 0; /* AT_NULL */
+    area[4 + argc + envc] = 0;
+    *entry_out = entry;
+    *sp_out = sp;
+    *argc_out = argc;
+    *argv_area_out = area + 1;
+    *env_area_out = area + 2 + argc;
+    return 0;
+}
+
 int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     vfs_node_t *f = vfs_lookup(path);
     if (!f || f->type != VFS_FILE || !f->data || f->size == 0) {
@@ -110,73 +188,16 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     u64 old_cr3 = vmm_current_cr3();
 
     vmm_switch(p->cr3);
-    if (!elf_load(f->data, f->size, &entry, pml4_root)) {
-        vmm_switch(old_cr3); p->state = PROC_UNUSED; return -1;
-    }
-    vmm_map_trampoline(cr3, QNU_SIG_TRAMPOLINE_VA, sig_trampoline, sizeof(sig_trampoline));
-
-    u64 ustack_top = 0x00007FFFFFFFE000ULL;
-    for (int i = 0; i < 16; i++) {
-        void *pg = pmm_alloc_page();
-        if (!pg) { vmm_switch(old_cr3); p->state = PROC_UNUSED; return -12; }
-        vmm_map_to(pml4_root, ustack_top - (u64)(i + 1) * 0x1000,
-                   (u64)pg - hhdm(), vmm_pte_flags(VM_READ | VM_WRITE | VM_USER));
-    }
-
+    u64 sp = 0;
     int argc = 0;
-    if (argv) while (argv[argc]) argc++;
-    if (argc > 31) argc = 31;
-    const char *args[32];
-    if (argc == 0) { args[0] = path; argc = 1; }
-    else for (int i = 0; i < argc; i++) args[i] = argv[i];
-    args[argc] = NULL;
-
-    u64 sp = ustack_top - 4096;
-    u64 argv_ptrs[32];
-    for (int i = 0; i < argc; i++) {
-        const char *src = args[i];
-        int len = 0;
-        while (len < MAX_ARG_LEN && src[len]) len++;
-        if (len == MAX_ARG_LEN) { p->state = PROC_UNUSED; vmm_switch(old_cr3); return -7; } /* E2BIG */
-        sp -= (u64)len + 1;
-        u8 *dst = (u8 *)sp;
-        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
-        argv_ptrs[i] = sp;
+    u64 *argv_area = NULL, *env_area = NULL;
+    int rc = load_user_image(f, path, argv, envp, cr3, &entry, &sp, &argc,
+                             &argv_area, &env_area);
+    if (rc) {
+        vmm_switch(old_cr3); vmm_destroy_address_space(cr3);
+        p->state = PROC_UNUSED; p->cr3 = 0;
+        return rc;
     }
-    argv_ptrs[argc] = 0;
-
-    int envc = 0;
-    if (envp) while (envp[envc]) envc++;
-    if (envc > 31) envc = 31;
-    u64 env_ptrs[32];
-    for (int i = 0; i < envc; i++) {
-        const char *src = envp[i];
-        int len = 0;
-        while (len < MAX_ARG_LEN && src[len]) len++;
-        if (len == MAX_ARG_LEN) { p->state = PROC_UNUSED; vmm_switch(old_cr3); return -7; }
-        sp -= (u64)len + 1;
-        u8 *dst = (u8 *)sp;
-        for (int j = 0; j <= len; j++) dst[j] = (u8)src[j];
-        env_ptrs[i] = sp;
-    }
-    env_ptrs[envc] = 0;
-    /* Build the SysV process-entry stack layout expected by
-     * user/lib/start.c: [argc][argv...][NULL][envp...][NULL][AT_NULL,0].
-     * The previous custom layout left rsp pointing at the envp array
-     * with argc only in rax, so start.c read argc=0 and every program
-     * that uses argc/argv (all of coreutils) saw no arguments. */
-    sp &= ~0xFULL;
-    sp -= (u64)(1 + (argc + 1) + (envc + 1) + 2) * 8;
-    u64 *area = (u64 *)sp;
-    area[0] = (u64)argc;
-    for (int i = 0; i < argc; i++) area[1 + i] = argv_ptrs[i];
-    area[1 + argc] = 0;
-    for (int i = 0; i < envc; i++) area[2 + argc + i] = env_ptrs[i];
-    area[2 + argc + envc] = 0;
-    area[3 + argc + envc] = 0; /* AT_NULL */
-    area[4 + argc + envc] = 0;
-    u64 *argv_area = area + 1;
-    u64 *env_area = area + 2 + argc;
 
     p->entry = entry;
     p->user_rsp = sp;
@@ -184,7 +205,7 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     p->brk = p->brk_base;
 
     int slot = sched_create_user_task(p, cr3);
-    if (slot < 0) { vmm_switch(old_cr3); p->state = PROC_UNUSED; return -12; }
+    if (slot < 0) { vmm_switch(old_cr3); vmm_destroy_address_space(cr3); p->state = PROC_UNUSED; p->cr3 = 0; return -12; }
     task_frame_t *fr = sched_task_frame(slot);
     task_frame_init(fr, entry, sp, true, argc);
     fr->rsi = (u64)argv_area;
@@ -196,6 +217,83 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     vmm_switch(old_cr3);
     log_printf("[proc] exec %s pid=%d entry=%lx\n", path, p->pid, entry);
     return p->pid;
+}
+
+#if defined(__x86_64__)
+static void proc_wrmsr(u32 msr, u64 v) {
+    u32 lo = (u32)v, hi = (u32)(v >> 32);
+    __asm__ volatile("wrmsr" :: "a"(lo), "d"(hi), "c"(msr));
+}
+#define MSR_FS_BASE 0xC0000100
+#define MSR_GS_BASE 0xC0000101
+#endif
+
+/* POSIX execve: replace the current process image in place. Same pid,
+ * same fd table, signal dispositions reset (SIG_IGN preserved), mask
+ * and pending signals preserved. On failure the process is untouched
+ * (the new image is built in a scratch address space first). The
+ * current syscall frame is rewritten so the syscall returns directly
+ * into the new program's _start — execve never returns on success. */
+int proc_exec_replace(const char *path, char *const argv[], char *const envp[]) {
+    proc_t *p = current;
+    if (!p || p->pid <= 0) return -1;
+    vfs_node_t *f = vfs_lookup(path);
+    if (!f || f->type != VFS_FILE || !f->data || f->size == 0) return -2;
+    u64 old_cr3 = vmm_current_cr3();
+    u64 old_as = p->cr3;
+    u64 cr3 = vmm_new_address_space();
+    if (!cr3) return -12;
+    vmm_switch(cr3);
+    u64 entry = 0, sp = 0;
+    int argc = 0;
+    u64 *argv_area = NULL, *env_area = NULL;
+    int rc = load_user_image(f, path, argv, envp, cr3, &entry, &sp, &argc,
+                             &argv_area, &env_area);
+    if (rc) {
+        vmm_switch(old_cr3);
+        vmm_destroy_address_space(cr3);
+        return rc;
+    }
+    if (old_as) vmm_destroy_address_space(old_as);
+    p->cr3 = cr3;
+    p->entry = entry;
+    p->user_rsp = sp;
+    p->brk_base = 0x0000000040000000ULL;
+    p->brk = p->brk_base;
+    {
+        const char *b = path;
+        for (const char *q = path; *q; q++) if (*q == '/') b = q + 1;
+        __builtin_memset(p->name, 0, sizeof(p->name));
+        for (int i = 0; i < 31 && b[i]; i++) p->name[i] = b[i];
+    }
+    for (int i = 1; i < 32; i++)
+        if (p->sig_handlers[i] != QNU_SIG_IGN) p->sig_handlers[i] = QNU_SIG_DFL;
+    p->sig_frame = 0;
+    p->clear_child_tid = 0;
+    p->futex_addr = 0;
+    p->fs_base = 0;
+    p->gs_base = 0;
+#if defined(__x86_64__)
+    proc_wrmsr(MSR_FS_BASE, 0);
+    proc_wrmsr(MSR_GS_BASE, 0);
+#endif
+    sched_update_task_cr3(p->task_slot, cr3);
+    u64 frsp = sched_current_rsp();
+    if (frsp) {
+        task_frame_t *fr = (task_frame_t *)frsp;
+        fr->rip = entry;
+        fr->rsp = sp;
+        fr->cs = QNU_FRAME_USER_CS;
+        fr->ss = QNU_FRAME_USER_SS;
+        fr->rflags = (fr->rflags & ~0x400ULL) | QNU_FRAME_IF; /* clear DF */
+        fr->rax = (u64)argc;
+        fr->rbx = 0; fr->rcx = 0; fr->rdx = (u64)env_area;
+        fr->rsi = (u64)argv_area; fr->rdi = 0; fr->rbp = 0;
+        fr->r8 = fr->r9 = fr->r10 = fr->r11 = 0;
+        fr->r12 = fr->r13 = fr->r14 = fr->r15 = 0;
+    }
+    log_printf("[proc] execve replace pid=%d %s entry=%lx\n", p->pid, path, entry);
+    return 0;
 }
 
 int proc_fork(void) {

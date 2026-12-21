@@ -21,6 +21,7 @@ BLOBS = [
     ("testfork", "testfork.elf"),
     ("testsig", "testsig.elf"),
     ("testabi", "testabi.elf"),
+    ("testexec", "testexec.elf"),
     ("utils", "utils.elf"),
 ]
 

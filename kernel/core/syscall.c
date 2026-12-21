@@ -177,6 +177,42 @@ static bool fd_ready(proc_t *cur, int fd, bool write) {
     return false;
 }
 
+static void free_user_argv(char **argv) {
+    if (!argv) return;
+    for (int i = 0; argv[i]; i++) kfree(argv[i]);
+}
+
+/* Copy a user char** into bounded kernel allocations while the
+ * caller's address space is still loaded (proc_exec switches CR3
+ * before reading strings, so user pointers must not be passed on). */
+static int copy_user_argv(u64 arr, char **out, int max) {
+    int count = 0;
+    out[0] = NULL;
+    if (!arr) return 0;
+    for (int i = 0; i < max; i++) {
+        u64 uptr = 0;
+        if (copy_from_user(&uptr, (void *)(arr + (u64)i * 8), 8)) {
+            free_user_argv(out);
+            return -14;
+        }
+        if (!uptr) break;
+        char *buf = (char *)kmalloc(256);
+        if (!buf) { free_user_argv(out); return -12; }
+        int j = 0;
+        for (; j < 255; j++) {
+            if (!user_range_ok((void *)(uptr + (u64)j), 1)) {
+                kfree(buf); free_user_argv(out); return -14;
+            }
+            buf[j] = *(const char *)(uptr + (u64)j);
+            if (buf[j] == 0) break;
+        }
+        if (j == 255) { kfree(buf); free_user_argv(out); return -7; }
+        out[count++] = buf;
+        out[count] = NULL;
+    }
+    return count;
+}
+
 i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
     proc_t *cur = proc_current();
     proc_check_signals((void *)sched_current_rsp());
@@ -352,9 +388,19 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             char path[256];
             int pr = user_path(cur, a1, path, sizeof(path));
             if (pr) return pr;
-            if (a2 && !user_range_ok((void *)a2, sizeof(u64))) return -14;
-            if (a3 && !user_range_ok((void *)a3, sizeof(u64))) return -14;
-            return proc_exec(path, (char *const *)a2, (char *const *)a3);
+            char *kargv[32], *kenv[32];
+            int na = copy_user_argv(a2, kargv, 31);
+            if (na < 0) return na;
+            int ne = copy_user_argv(a3, kenv, 31);
+            if (ne < 0) { free_user_argv(kargv); return ne; }
+            /* Ring-3 callers get POSIX replace semantics; the pid-0
+             * kernel/shell path keeps spawn-new behaviour. */
+            i64 r = (cur && cur->pid > 0)
+                ? proc_exec_replace(path, (char *const *)kargv, (char *const *)kenv)
+                : proc_exec(path, (char *const *)kargv, (char *const *)kenv);
+            free_user_argv(kargv);
+            free_user_argv(kenv);
+            return r;
         }
         case 60: /* exit */
             proc_exit((int)a1);

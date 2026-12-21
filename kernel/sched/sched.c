@@ -124,6 +124,11 @@ int sched_create_kernel_thread(const char *name, void (*entry)(void *), void *ar
     return slot;
 }
 
+void sched_update_task_cr3(int slot, u64 cr3) {
+    if (slot < 0 || slot >= MAX_TASKS) return;
+    tasks[slot].cr3 = cr3;
+}
+
 void sched_activate_task(int slot) {
     if (slot < 0 || slot >= MAX_TASKS) return;
     if (tasks[slot].state == TASK_SLEEPING) tasks[slot].state = TASK_READY;

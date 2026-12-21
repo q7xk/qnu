@@ -68,6 +68,7 @@ void proc_set_current(proc_t *p);
 proc_t *proc_alloc(const char *name);
 proc_t *proc_get(int pid);
 int proc_exec(const char *path, char *const argv[], char *const envp[]);
+int proc_exec_replace(const char *path, char *const argv[], char *const envp[]);
 int proc_fork(void);
 int proc_wake_futex(u64 addr);
 void proc_exit(int code);
