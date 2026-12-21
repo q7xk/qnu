@@ -6,6 +6,7 @@
 #define VFS_SUBVOL 4
 #define VFS_COW 8
 #define VFS_DEV 16
+#define VFS_SYMLINK 32
 typedef struct vfs_node {
     char name[64]; u32 type; u32 flags; u64 size; u8 *data; u32 cap; u32 checksum;
     struct vfs_node *parent; struct vfs_node *children; struct vfs_node *next;
@@ -17,6 +18,8 @@ typedef struct vfs_node {
 void vfs_init(void);
 vfs_node_t *vfs_root(void);
 vfs_node_t *vfs_lookup(const char *path);
+vfs_node_t *vfs_lookup_nofollow(const char *path);
+int vfs_symlink(const char *target, const char *linkpath);
 vfs_node_t *vfs_create(const char *path, u32 type);
 vfs_node_t *vfs_mkdir(const char *path);
 vfs_node_t *vfs_subvol_create(const char *path);

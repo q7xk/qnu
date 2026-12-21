@@ -169,6 +169,18 @@ pub fn chdir(path: &str) -> i32 {
     call_path1(80, path)
 }
 
+pub fn symlink(target: &str, linkpath: &str) -> i32 {
+    let mut b1 = [0u8; 256];
+    let mut b2 = [0u8; 256];
+    let p1 = cpath(target, &mut b1);
+    let p2 = cpath(linkpath, &mut b2);
+    if p1 < 0 || p2 < 0 {
+        return -1;
+    }
+    let r = sys2(88, p1, p2);
+    if is_err(r) { -1 } else { 0 }
+}
+
 fn call_path1(n: i64, path: &str) -> i32 {
     let mut buf = [0u8; 256];
     let p = cpath(path, &mut buf);

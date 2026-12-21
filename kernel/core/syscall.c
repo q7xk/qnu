@@ -116,6 +116,7 @@ typedef struct {
 typedef struct { i64 tv_sec, tv_nsec; } qnu_timespec_t;
 typedef struct { int fd; short events, revents; } qnu_pollfd_t;
 
+#define QNU_S_IFLNK 0120000
 #define QNU_S_IFDIR 0040000
 #define QNU_S_IFREG 0100000
 #define QNU_S_IFCHR 0020000
@@ -138,7 +139,8 @@ static void fill_stat(vfs_node_t *nd, qnu_stat_t *st, proc_t *cur) {
     st->dev = 1;
     st->ino = (u64)(uptr)nd;
     st->nlink = 1;
-    u32 type_bits = (nd->type == VFS_DIR) ? QNU_S_IFDIR :
+    u32 type_bits = (nd->type == VFS_SYMLINK) ? QNU_S_IFLNK :
+                    (nd->type == VFS_DIR) ? QNU_S_IFDIR :
                     (nd->flags & VFS_DEV) ? QNU_S_IFCHR : QNU_S_IFREG;
     st->mode = type_bits | (nd->mode ? (nd->mode & 07777) : 0777);
     st->uid = nd->uid;
@@ -147,6 +149,18 @@ static void fill_stat(vfs_node_t *nd, qnu_stat_t *st, proc_t *cur) {
     st->size = (i64)nd->size;
     st->blksize = 512;
     st->blocks = (i64)((nd->size + 511) / 512);
+}
+
+/* Copy a user path verbatim (no cwd join) — for symlink targets,
+ * which are stored exactly as given. */
+static int user_path_raw(u64 uptr, char *out, u64 max) {
+    if (!uptr || !user_range_ok((void *)(uptr), 256)) return -14;
+    qnu_stac();
+    u64 i = 0;
+    for (; i < max - 1 && ((const char *)uptr)[i]; i++) out[i] = ((const char *)uptr)[i];
+    qnu_clac();
+    out[i] = 0;
+    return 0;
 }
 
 static int user_path(proc_t *cur, u64 uptr, char *out, u64 max) {
@@ -470,7 +484,7 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             char path[256];
             int pr = user_path(cur, a1, path, sizeof(path));
             if (pr) return pr;
-            vfs_node_t *node = vfs_lookup(path);
+            vfs_node_t *node = vfs_lookup_nofollow(path);
             if (!node) return -2;
             if (node->type == VFS_DIR) return -21; /* EISDIR: use rmdir */
             return vfs_remove(path) == 0 ? 0 : -1;
@@ -541,6 +555,25 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
         }
         case 102: return cur ? cur->uid : 0;
         case 104: return cur ? cur->gid : 0;
+        case 88: { /* symlink */
+            char target[256], linkpath[256];
+            if (user_path_raw(a1, target, sizeof(target))) return -14;
+            int pr = user_path(cur, a2, linkpath, sizeof(linkpath));
+            if (pr) return pr;
+            if (vfs_lookup_nofollow(linkpath)) return -17; /* EEXIST */
+            return vfs_symlink(target, linkpath) == 0 ? 0 : -1;
+        }
+        case 89: { /* readlink */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            vfs_node_t *node = vfs_lookup_nofollow(path);
+            if (!node) return -2;
+            if (node->type != VFS_SYMLINK) return -22;
+            u64 len = node->size < a3 ? node->size : a3;
+            if (copy_to_user((void *)a2, node->data, len)) return -14;
+            return (i64)len;
+        }
         case 90: { /* chmod */
             char path[256];
             int pr = user_path(cur, a1, path, sizeof(path));
@@ -607,6 +640,15 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             proc_exit((int)a1);
             sched_request_switch();
             return 0;
+        case 6: { /* lstat */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            vfs_node_t *nd = vfs_lookup_nofollow(path);
+            if (!nd) return -2;
+            qnu_stat_t st; fill_stat(nd, &st, cur);
+            return copy_to_user((void *)a2, &st, sizeof(st)) ? -14 : 0;
+        }
         case 4: { /* stat */
             char path[256];
             int pr = user_path(cur, a1, path, sizeof(path));

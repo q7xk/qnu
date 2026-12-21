@@ -2226,6 +2226,41 @@ fn util_chmod(args: &[&str]) -> i32 {
     rc
 }
 
+fn util_ln(args: &[&str]) -> i32 {
+    let symbolic = has_flag(args, b's');
+    let mut pos = [""; 32];
+    let n = positionals(args, &mut pos);
+    if n < 2 {
+        eprint_str("ln: missing operand\n");
+        return 1;
+    }
+    if !symbolic {
+        eprint_str("ln: hard links are not supported by this VFS (use ln -s)\n");
+        return 1;
+    }
+    // ln -s TARGET LINK_NAME | ln -s TARGET... DIR
+    let mut st = Stat::new();
+    let last_is_dir = stat(pos[n - 1], &mut st) == 0 && st.is_dir();
+    let mut rc = 0;
+    if last_is_dir && n > 2 {
+        for &target in pos[..n - 1].iter() {
+            let mut buf = [0u8; 256];
+            if let Some(m) = join_path(pos[n - 1], basename(target), &mut buf) {
+                if symlink(target, path_str(&buf[..m])) < 0 {
+                    err1("ln", path_str(&buf[..m]), "cannot create symbolic link");
+                    rc = 1;
+                }
+            }
+        }
+        return rc;
+    }
+    if symlink(pos[0], pos[1]) < 0 {
+        err1("ln", pos[1], "cannot create symbolic link");
+        return 1;
+    }
+    0
+}
+
 fn util_list(_args: &[&str]) -> i32 {
     print_str(TOOL_LIST);
     0
@@ -2275,6 +2310,7 @@ fn dispatch(name: &str, args: &[&str]) -> i32 {
         "yes" => util_yes(args),
         "diff" => util_diff(args),
         "chmod" => util_chmod(args),
+        "ln" => util_ln(args),
         "--help" | "-help" | "help" => util_list(args),
         _ => {
             eprint_str("utils: unknown tool `");

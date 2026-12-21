@@ -6,6 +6,7 @@ pub const VFS_FILE: u32 = 1;
 pub const VFS_DIR: u32 = 2;
 pub const VFS_SUBVOL: u32 = 4;
 pub const VFS_COW: u32 = 8;
+pub const VFS_SYMLINK: u32 = 32;
 
 #[repr(C)]
 pub struct VfsNode {
@@ -104,7 +105,13 @@ unsafe fn new_node(name: *const u8, node_type: u32, flags: u32) -> *mut VfsNode 
     str_cp((*n).name.as_mut_ptr(), name, 64);
     (*n).node_type = node_type;
     (*n).flags = flags;
-    (*n).mode = if node_type == VFS_DIR { 0o40755 } else { 0o100644 };
+    (*n).mode = if node_type == VFS_DIR {
+        0o40755
+    } else if node_type == VFS_SYMLINK {
+        0o120777
+    } else {
+        0o100644
+    };
     (*n).uid = 0;
     (*n).gid = 0;
     n
@@ -159,41 +166,153 @@ unsafe fn find_child(dir: *mut VfsNode, name: *const u8) -> *mut VfsNode {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn vfs_lookup(path: *const u8) -> *mut VfsNode {
-    if path.is_null() || *path == 0 {
+unsafe fn dir_path_of(node: *mut VfsNode, buf: *mut u8, cap: usize) -> usize {
+    // Full path of `node` itself ("" for ROOT), built from parent chain.
+    let mut chain: [*mut VfsNode; 32] = [core::ptr::null_mut(); 32];
+    let mut depth = 0usize;
+    let mut cur = node;
+    while !cur.is_null() && cur != &mut ROOT as *mut VfsNode && depth < 32 {
+        chain[depth] = cur;
+        depth += 1;
+        let par = (*cur).parent;
+        if par.is_null() || par == cur {
+            break;
+        }
+        cur = par;
+    }
+    let mut n = 0usize;
+    let mut i = depth;
+    while i > 0 {
+        i -= 1;
+        let name = (*(chain[i])).name.as_ptr();
+        if n < cap {
+            *buf.add(n) = b'/';
+            n += 1;
+        }
+        let mut j = 0;
+        while *name.add(j) != 0 && n < cap {
+            *buf.add(n) = *name.add(j);
+            n += 1;
+            j += 1;
+        }
+    }
+    n
+}
+
+unsafe fn lookup_ex(path: *const u8, follow_final: bool, depth: u32) -> *mut VfsNode {
+    if path.is_null() || *path == 0 || depth > 8 {
         return core::ptr::null_mut();
     }
     if str_eq(path, b"/\0".as_ptr()) {
         return &mut ROOT as *mut VfsNode;
     }
     let mut cur = &mut ROOT as *mut VfsNode;
-    let mut part = [0u8; 64];
-    let mut pi = 0usize;
     let mut i = if *path == b'/' { 1usize } else { 0usize };
     loop {
-        let ch = *path.add(i);
-        if ch == b'/' || ch == 0 {
-            if pi > 0 {
-                part[pi] = 0;
-                if (*cur).node_type != VFS_DIR {
-                    return core::ptr::null_mut();
-                }
-                cur = find_child(cur, part.as_ptr());
-                if cur.is_null() {
-                    return core::ptr::null_mut();
-                }
-                pi = 0;
-            }
-            if ch == 0 {
-                break;
-            }
-        } else if pi < 63 {
-            part[pi] = ch;
-            pi += 1;
+        while *path.add(i) == b'/' {
+            i += 1;
         }
-        i += 1;
+        if *path.add(i) == 0 {
+            break;
+        }
+        let mut j = i;
+        while *path.add(j) != 0 && *path.add(j) != b'/' {
+            j += 1;
+        }
+        let mut k = j;
+        while *path.add(k) == b'/' {
+            k += 1;
+        }
+        let has_more = *path.add(k) != 0;
+        let clen = j - i;
+        if clen == 1 && *path.add(i) == b'.' {
+            i = j;
+            continue;
+        }
+        if clen == 2 && *path.add(i) == b'.' && *path.add(i + 1) == b'.' {
+            let par = (*cur).parent;
+            if !par.is_null() {
+                cur = par;
+            }
+            i = j;
+            continue;
+        }
+        if (*cur).node_type != VFS_DIR {
+            return core::ptr::null_mut();
+        }
+        let mut part = [0u8; 64];
+        let cp = core::cmp::min(clen, 63);
+        let mut t = 0;
+        while t < cp {
+            part[t] = *path.add(i + t);
+            t += 1;
+        }
+        part[t] = 0;
+        let next = find_child(cur, part.as_ptr());
+        if next.is_null() {
+            return core::ptr::null_mut();
+        }
+        if (*next).node_type == VFS_SYMLINK && (has_more || follow_final) {
+            let tdata = (*next).data;
+            if tdata.is_null() {
+                return core::ptr::null_mut();
+            }
+            let tlen = (*next).size as usize;
+            let mut newpath = [0u8; 512];
+            let np0 = newpath.as_mut_ptr();
+            let mut np = 0usize;
+            if tlen > 0 && *tdata == b'/' {
+                let mut x = 0;
+                while x < tlen && np < 500 {
+                    *np0.add(np) = *tdata.add(x);
+                    np += 1;
+                    x += 1;
+                }
+            } else {
+                np = dir_path_of(cur, np0, 480);
+                if np < 500 {
+                    *np0.add(np) = b'/';
+                    np += 1;
+                }
+                let mut x = 0;
+                while x < tlen && np < 500 {
+                    *np0.add(np) = *tdata.add(x);
+                    np += 1;
+                    x += 1;
+                }
+            }
+            if has_more {
+                if np < 500 {
+                    *np0.add(np) = b'/';
+                    np += 1;
+                }
+                let mut x = k;
+                while *path.add(x) != 0 && np < 511 {
+                    *np0.add(np) = *path.add(x);
+                    np += 1;
+                    x += 1;
+                }
+            }
+            if np >= 512 {
+                return core::ptr::null_mut();
+            }
+            *np0.add(np) = 0;
+            return lookup_ex(newpath.as_ptr(), follow_final, depth + 1);
+        }
+        cur = next;
+        i = j;
     }
     cur
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn vfs_lookup(path: *const u8) -> *mut VfsNode {
+    lookup_ex(path, true, 0)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn vfs_lookup_nofollow(path: *const u8) -> *mut VfsNode {
+    lookup_ex(path, false, 0)
 }
 
 unsafe fn split_parent(
@@ -544,7 +663,7 @@ unsafe fn free_node(n: *mut VfsNode) {
 
 #[no_mangle]
 pub unsafe extern "C" fn vfs_remove(path: *const u8) -> i32 {
-    let n = vfs_lookup(path);
+    let n = lookup_ex(path, false, 0);
     if n.is_null() || n == &mut ROOT as *mut VfsNode {
         return -1;
     }
@@ -593,8 +712,51 @@ pub unsafe extern "C" fn vfs_copy(src: *const u8, dst: *const u8) -> i32 {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn vfs_symlink(target: *const u8, linkpath: *const u8) -> i32 {
+    if target.is_null() || linkpath.is_null() || *target == 0 {
+        return -1;
+    }
+    let mut parent = [0u8; 128];
+    let mut name = [0u8; 64];
+    if !split_parent(linkpath, parent.as_mut_ptr(), 128, name.as_mut_ptr(), 64) {
+        return -1;
+    }
+    let dir = vfs_lookup(parent.as_ptr());
+    if dir.is_null() || (*dir).node_type != VFS_DIR {
+        return -1;
+    }
+    if !find_child(dir, name.as_ptr()).is_null() {
+        return -1; /* EEXIST (syscall layer maps precisely) */
+    }
+    let n = new_node(name.as_ptr(), VFS_SYMLINK, 0);
+    if n.is_null() {
+        return -1;
+    }
+    let tlen = str_len(target);
+    let data = kmalloc(tlen + 1);
+    if data.is_null() {
+        kfree(n as *mut u8);
+        return -1;
+    }
+    let mut i = 0;
+    while i < tlen {
+        *data.add(i) = *target.add(i);
+        i += 1;
+    }
+    *data.add(tlen) = 0;
+    (*n).data = data;
+    (*n).size = tlen as u64;
+    (*n).cap = (tlen + 1) as u32;
+    (*n).parent = dir;
+    (*n).next = (*dir).children;
+    (*dir).children = n;
+    (*n).refcount = 1;
+    0
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn vfs_rename(src: *const u8, dst: *const u8) -> i32 {
-    let n = vfs_lookup(src);
+    let n = lookup_ex(src, false, 0);
     if n.is_null() || n == &mut ROOT as *mut VfsNode {
         return -1;
     }
@@ -608,7 +770,7 @@ pub unsafe extern "C" fn vfs_rename(src: *const u8, dst: *const u8) -> i32 {
         return -1;
     }
     /* Overwriting an existing target must release its data and node. */
-    let existing = vfs_lookup(dst);
+    let existing = lookup_ex(dst, false, 0);
     if !existing.is_null() && existing != n {
         let ep = (*existing).parent;
         let mut ep_prev: *mut VfsNode = core::ptr::null_mut();
