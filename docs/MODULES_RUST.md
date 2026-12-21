@@ -72,6 +72,31 @@ Known limitations (documented in module headers): kernel-global tables
 (not per-process), no locking (single scheduled CPU), raw caps-level
 duplicate/transfer of endpoints bypasses IPC refcounting.
 
+## Implemented this round: native Rust coreutils (`user/rust-utils/`)
+
+A multicall binary in the busybox/coreutils style, written from scratch
+in Rust against raw QNU syscalls (no libc, no allocator): dispatch on
+`basename(argv[0])`, installed from one embedded ELF under 41 names —
+`ls cat echo uname pwd cp mv rm mkdir rmdir touch head tail wc grep
+find du stat hostname whoami id env printenv date sleep true false
+test kill hexdump dd sort uniq cut tr basename dirname seq yes diff`
+plus `utils` itself. Supporting kernel work: `unlink`/`ftruncate`/
+`rename`/`mkdir`/`rmdir` syscalls and the file-write offset fix.
+
+Deliberately **not** included (documented subset, not fake entries):
+`sed`/`awk` (interpreters), `tar`/`gzip` (formats), `ln` (VFS has no
+link/symlink node type), `ps` (no /proc pid listing; shell builtin
+exists), `chmod` (no mode syscall). `grep` is fixed-string (no regex),
+`diff` is a simple line comparison, `sort` is bounded by fixed buffers.
+
+**Verification levels (honest):** text algorithms host-tested;
+`utils.elf` links and is embedded (47 `/bin` entries install at boot,
+kernel reaches shell — no regression). Runtime execution of `/bin/seq`
+reaches the ELF entry point and then hits the pre-existing Ring-3
+first-fetch fault documented in AUDIT.md (P0-0, identical for the C
+`/bin/hello`), so userland execution in QEMU remains blocked on that
+kernel bug, not on these binaries.
+
 ## Roadmap (dependency order, honest sizing)
 
 1. **Syscall wiring for caps/ipc** + per-process capability tables

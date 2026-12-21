@@ -226,7 +226,9 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
                     for (u64 i = 0; i < len; i++) { char c[2] = {buf[i], 0}; log_write(c); }
                     return (i64)len;
                 }
-                return vfs_write(node, cur->fds[fd].off, buf, len);
+                int r = vfs_write(node, cur->fds[fd].off, buf, len);
+                if (r > 0) cur->fds[fd].off += (u64)r;
+                return r;
             }
             if (cur->fds[fd].type == QNU_FD_PIPE_W) {
                 pipe_t *p = (pipe_t *)cur->fds[fd].pipe;
@@ -393,6 +395,50 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             for (int i = 0; i < 127 && p[i]; i++) cur->cwd[i] = p[i];
             cur->cwd[127] = 0;
             return 0;
+        }
+        case 76: { /* unlink */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            vfs_node_t *node = vfs_lookup(path);
+            if (!node) return -2;
+            if (node->type == VFS_DIR) return -21; /* EISDIR: use rmdir */
+            return vfs_remove(path) == 0 ? 0 : -1;
+        }
+        case 77: { /* ftruncate */
+            int fd = (int)a1;
+            if (fd < 0 || fd >= MAX_FD || !cur->fds[fd].used ||
+                cur->fds[fd].type != QNU_FD_FILE || !cur->fds[fd].node) return -9;
+            vfs_node_t *node = cur->fds[fd].node;
+            if (a2 > node->cap) return -22; /* cannot grow past allocation */
+            node->size = a2;
+            return 0;
+        }
+        case 82: { /* rename */
+            char src[256], dst[256];
+            int pr = user_path(cur, a1, src, sizeof(src));
+            if (pr) return pr;
+            pr = user_path(cur, a2, dst, sizeof(dst));
+            if (pr) return pr;
+            if (!vfs_lookup(src)) return -2;
+            return vfs_rename(src, dst) == 0 ? 0 : -1;
+        }
+        case 83: { /* mkdir */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            if (vfs_lookup(path)) return -17; /* EEXIST */
+            return vfs_mkdir(path) ? 0 : -12;
+        }
+        case 84: { /* rmdir */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            vfs_node_t *node = vfs_lookup(path);
+            if (!node) return -2;
+            if (node->type != VFS_DIR) return -20; /* ENOTDIR */
+            if (node->children) return -39; /* ENOTEMPTY */
+            return vfs_remove(path) == 0 ? 0 : -1;
         }
         case 9: { /* mmap (anonymous or file-backed copy) */
             u64 addr = a1, len = a2, prot = a3 & 7, flags = a4;
