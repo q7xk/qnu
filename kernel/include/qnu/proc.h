@@ -73,6 +73,7 @@ int proc_wake_futex(u64 addr);
 void proc_exit(int code);
 int proc_kill(int pid, int sig);
 i64 proc_wait4(int pid, int *status, int options);
+int proc_reap_any(void);
 int proc_rt_sigaction(int sig, u64 act, u64 old, u64 sigsetsize);
 int proc_rt_sigreturn(void);
 void proc_check_signals(void *frame);

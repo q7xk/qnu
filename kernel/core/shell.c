@@ -135,4 +135,4 @@ void shell_input_char(char c) {
     if((c=='\b'||c==127)&&len>0){ len--; log_write("\b \b"); return; }
     if(c>=32 && c<127 && len<159){ buf[len++]=c; char s[2]={c,0}; log_write(s); }
 }
-void shell_poll(void) { if (inb(0x3FD) & 1) { char c=(char)inb(0x3F8); shell_input_char(c); } }
+void shell_poll(void) { proc_reap_any(); if (inb(0x3FD) & 1) { char c=(char)inb(0x3F8); shell_input_char(c); } }

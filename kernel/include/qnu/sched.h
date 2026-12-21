@@ -23,6 +23,7 @@ void sched_ps(void);
 
 int sched_create_kernel_thread(const char *name, void (*entry)(void *), void *arg);
 int sched_create_user_task(struct proc *p, u64 cr3);
+void sched_activate_task(int slot); /* READY after the caller fills the frame */
 task_frame_t *sched_task_frame(int slot);
 void sched_free_task(int slot);
 void sched_block_current(u64 wake_tick);

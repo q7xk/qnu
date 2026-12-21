@@ -10,6 +10,7 @@ typedef struct task {
     task_state_t state;
     u64 rsp;                /* kernel-stack pointer to the saved register frame */
     u64 kernel_stack_top;   /* TSS.RSP0 while this task runs */
+    u64 kernel_stack_base;  /* exact kmalloc pointer, for kfree */
     u64 cr3;
     bool user;
     struct proc *proc;
@@ -68,16 +69,22 @@ static int task_alloc(const char *name, struct proc *p, u64 cr3, bool user) {
     if (!stack) return -1;
 
     task_t *t = &tasks[idx];
+    t->kernel_stack_base = (u64)stack;
     t->kernel_stack_top = ((u64)stack + STACK_SIZE) & ~0xFULL;
     t->rsp = t->kernel_stack_top - sizeof(task_frame_t);
     t->cr3 = cr3;
     t->user = user;
     t->proc = p;
     t->wake_tick = 0;
-    for (int i = 0; i < 31 && name[i]; i++) t->name[i] = name[i];
-    t->name[31] = 0;
+    int ni = 0;
+    for (; ni < 31 && name[ni]; ni++) t->name[ni] = name[ni];
+    t->name[ni] = 0;
     task_frame_init((task_frame_t *)t->rsp, 0, t->kernel_stack_top, user, 0);
-    t->state = TASK_READY;
+    /* Not runnable yet: callers fill RIP/RSP after task_alloc returns.
+     * Publish as SLEEPING; sched_activate_task() makes it READY once
+     * the frame is complete (a timer IRQ in between must not be able
+     * to select a rip=0 frame). */
+    t->state = TASK_SLEEPING;
     task_enqueue(t);
     task_count++;
     return idx;
@@ -113,7 +120,13 @@ int sched_create_kernel_thread(const char *name, void (*entry)(void *), void *ar
     f->rip = (u64)&kernel_task_trampoline;
     f->rdi = (u64)arg;
     f->rsi = (u64)entry;
+    sched_activate_task(slot);
     return slot;
+}
+
+void sched_activate_task(int slot) {
+    if (slot < 0 || slot >= MAX_TASKS) return;
+    if (tasks[slot].state == TASK_SLEEPING) tasks[slot].state = TASK_READY;
 }
 
 int sched_create_user_task(struct proc *p, u64 cr3) {
@@ -131,15 +144,23 @@ task_frame_t *sched_task_frame(int slot) {
 void sched_free_task(int slot) {
     if (slot < 0 || slot >= MAX_TASKS) return;
     task_t *t = &tasks[slot];
-    if (t->kernel_stack_top) kfree((void *)(t->kernel_stack_top - STACK_SIZE));
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].next == t) tasks[i].next = t->next;
+    /* Unlink and mark dead BEFORE freeing the stack. */
+    if (t->next == t) {
+        if (current == t) current = NULL;
+        t->next = NULL;
+    } else {
+        for (int i = 0; i < MAX_TASKS; i++) {
+            if (tasks[i].next == t) tasks[i].next = t->next;
+        }
     }
     t->state = TASK_DEAD;
     t->proc = NULL;
     t->rsp = 0;
+    u64 base = t->kernel_stack_base;
     t->kernel_stack_top = 0;
+    t->kernel_stack_base = 0;
     if (task_count) task_count--;
+    if (base) kfree((void *)base);
 }
 
 void sched_start(void) {
@@ -158,8 +179,11 @@ void sched_tick(void) {
     sched_ticks++;
     u64 now = pit_get_ticks();
     for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].state == TASK_SLEEPING && tasks[i].wake_tick != 0 && now >= tasks[i].wake_tick)
+        if (tasks[i].state == TASK_SLEEPING && tasks[i].wake_tick != 0 && now >= tasks[i].wake_tick) {
             tasks[i].state = TASK_READY;
+            if (tasks[i].proc && tasks[i].proc->pid > 0 && tasks[i].proc->state == PROC_SLEEPING)
+                tasks[i].proc->state = PROC_READY;
+        }
     }
     sched_need_switch = true;
 }
@@ -177,12 +201,14 @@ void sched_sleep(u64 ms) {
     if (ticks == 0) ticks = 1;
     current->wake_tick = pit_get_ticks() + ticks;
     current->state = TASK_SLEEPING;
+    if (current->proc && current->proc->pid > 0) current->proc->state = PROC_SLEEPING;
     sched_need_switch = true;
 }
 
 void sched_block_current(u64 wake_tick) {
     if (!current) return;
     current->state = TASK_SLEEPING;
+    if (current->proc && current->proc->pid > 0) current->proc->state = PROC_SLEEPING;
     current->wake_tick = wake_tick;
     sched_need_switch = true;
 }
@@ -198,6 +224,7 @@ void sched_wake_proc(struct proc *p) {
         if (tasks[i].proc == p && tasks[i].state == TASK_SLEEPING) {
             tasks[i].state = TASK_READY;
             tasks[i].wake_tick = 0;
+            if (p->pid > 0 && p->state == PROC_SLEEPING) p->state = PROC_READY;
             sched_need_switch = true;
         }
     }
@@ -235,8 +262,13 @@ u64 sched_switch_from_interrupt(u64 current_rsp) {
     if (!next) next = prev;
 
     if (next != prev) {
-        if (prev->state == TASK_RUNNING) prev->state = TASK_READY;
+        if (prev->state == TASK_RUNNING) {
+            prev->state = TASK_READY;
+            if (prev->proc && prev->proc->pid > 0 && prev->proc->state == PROC_RUNNING)
+                prev->proc->state = PROC_READY;
+        }
         next->state = TASK_RUNNING;
+        if (next->proc && next->proc->pid > 0) next->proc->state = PROC_RUNNING;
         current = next;
         sched_kernel_rsp0 = next->kernel_stack_top;
         tss_set_rsp0(next->kernel_stack_top);

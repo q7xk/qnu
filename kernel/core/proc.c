@@ -125,11 +125,10 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
 
     int argc = 0;
     if (argv) while (argv[argc]) argc++;
-    if (argc == 0) argc = 1;
     if (argc > 31) argc = 31;
     const char *args[32];
-    args[0] = path;
-    for (int i = 0; i < argc; i++) args[i] = argv ? argv[i] : path;
+    if (argc == 0) { args[0] = path; argc = 1; }
+    else for (int i = 0; i < argc; i++) args[i] = argv[i];
     args[argc] = NULL;
 
     u64 sp = ustack_top - 4096;
@@ -145,11 +144,6 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
         argv_ptrs[i] = sp;
     }
     argv_ptrs[argc] = 0;
-    sp &= ~0xFULL;
-    sp -= (u64)(argc + 1) * 8;
-    u64 *argv_area = (u64 *)sp;
-    for (int i = 0; i < argc; i++) argv_area[i] = argv_ptrs[i];
-    argv_area[argc] = 0;
 
     int envc = 0;
     if (envp) while (envp[envc]) envc++;
@@ -166,11 +160,23 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
         env_ptrs[i] = sp;
     }
     env_ptrs[envc] = 0;
+    /* Build the SysV process-entry stack layout expected by
+     * user/lib/start.c: [argc][argv...][NULL][envp...][NULL][AT_NULL,0].
+     * The previous custom layout left rsp pointing at the envp array
+     * with argc only in rax, so start.c read argc=0 and every program
+     * that uses argc/argv (all of coreutils) saw no arguments. */
     sp &= ~0xFULL;
-    sp -= (u64)(envc + 1) * 8;
-    u64 *env_area = (u64 *)sp;
-    for (int i = 0; i < envc; i++) env_area[i] = env_ptrs[i];
-    env_area[envc] = 0;
+    sp -= (u64)(1 + (argc + 1) + (envc + 1) + 2) * 8;
+    u64 *area = (u64 *)sp;
+    area[0] = (u64)argc;
+    for (int i = 0; i < argc; i++) area[1 + i] = argv_ptrs[i];
+    area[1 + argc] = 0;
+    for (int i = 0; i < envc; i++) area[2 + argc + i] = env_ptrs[i];
+    area[2 + argc + envc] = 0;
+    area[3 + argc + envc] = 0; /* AT_NULL */
+    area[4 + argc + envc] = 0;
+    u64 *argv_area = area + 1;
+    u64 *env_area = area + 2 + argc;
 
     p->entry = entry;
     p->user_rsp = sp;
@@ -185,6 +191,7 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     fr->rdx = (u64)env_area;
     p->kernel_rsp = (u64)fr;
     p->state = PROC_READY;
+    sched_activate_task(slot); /* publish only after frame is complete */
 
     vmm_switch(old_cr3);
     log_printf("[proc] exec %s pid=%d entry=%lx\n", path, p->pid, entry);
@@ -223,6 +230,7 @@ int proc_fork(void) {
     child->rax = 0; /* fork() returns 0 in the child */
     p->kernel_rsp = (u64)child;
     p->state = PROC_READY;
+    sched_activate_task(slot); /* publish only after frame is complete */
 
     log_printf("[proc] fork pid=%d from %d\n", p->pid, parent->pid);
     return p->pid;
@@ -286,23 +294,51 @@ int proc_kill(int pid, int sig) {
 }
 
 i64 proc_wait4(int pid, int *status, int options) {
-    if (status && !user_range_ok(status, sizeof(int))) return -14;
+    if (status && !user_range_write_ok(status, sizeof(int))) return -14;
+    if (!current || current->pid <= 0) return -10; /* -ECHILD */
+    if (pid > 0) {
+        proc_t *t = proc_get(pid);
+        if (!t || t->ppid != current->pid) return -10; /* only our children */
+    }
+    /* Blocking waits use a sti/hlt rescan loop (syscall entry runs with
+     * interrupts off): block-then-return-0 lost the child pid and could
+     * lose the wakeup entirely. Final scan+reap runs with IRQs off, so
+     * two waiters cannot reap the same zombie. */
+    for (;;) {
+        if (current) current->wait_pid = pid;
+        bool has_child = false;
+        for (int i = 1; i < MAX_PROC; i++) {
+            proc_t *p = &procs[i];
+            if (p->state == PROC_UNUSED || p->ppid != current->pid) continue;
+            if (pid > 0 && p->pid != pid) continue;
+            if (p->state != PROC_ZOMBIE) { has_child = true; continue; }
+            if (status) *status = (p->exit_code & 0xff) << 8;
+            int rpid = p->pid;
+            proc_release_resources(p);
+            if (current) current->wait_pid = -1;
+            return rpid;
+        }
+        if (options & 1) return 0; /* WNOHANG */
+        if (!has_child) return -10; /* -ECHILD */
+        __asm__ volatile("sti; hlt; cli" ::: "memory");
+    }
+}
+
+/* Reap every zombie whose parent is gone or is the kernel shell
+ * (pid 0). Called from shell_poll so shell-spawned exec children do
+ * not leak proc/task slots forever (MAX_PROC is small). */
+int proc_reap_any(void) {
+    int reaped = 0;
     for (int i = 1; i < MAX_PROC; i++) {
         proc_t *p = &procs[i];
         if (p->state != PROC_ZOMBIE) continue;
-        if (!(pid == -1 || p->pid == pid ||
-              (pid == 0 && p->ppid == (current ? current->pid : 0)))) continue;
-        if (status) *status = (p->exit_code & 0xff) << 8;
-        int rpid = p->pid;
-        proc_release_resources(p);
-        return rpid;
+        proc_t *parent = proc_get(p->ppid);
+        if (!parent || p->ppid == 0) {
+            proc_release_resources(p);
+            reaped++;
+        }
     }
-    if (options & 1) return 0; /* WNOHANG */
-    if (current) {
-        current->wait_pid = pid;
-        sched_block_current(0);
-    }
-    return 0;
+    return reaped;
 }
 
 int proc_wake_futex(u64 addr) {
