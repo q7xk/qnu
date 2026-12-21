@@ -17,7 +17,7 @@ IMG := $(BUILD_DIR)/$(NAME).img
 CC := clang
 LD := ld.lld
 RUSTC := rustc
-ZIG ?= /tmp/opencode/qnu-tools/zig-x86_64-linux-0.15.2/zig
+ZIG ?= $(shell command -v zig 2>/dev/null || echo zig)
 NASM ?= $(shell command -v nasm 2>/dev/null || echo /tmp/opencode/qnu-tools/extract_nasm/usr/bin/nasm)
 
 ifeq ($(ARCH),x86_64)
