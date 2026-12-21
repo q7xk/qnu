@@ -3,6 +3,8 @@
 
 pub mod ahci;
 pub mod blk;
+pub mod caps;
+pub mod ipc;
 pub mod blk_cache;
 pub mod disk;
 pub mod fat32;
@@ -18,12 +20,26 @@ use core::panic::PanicInfo;
 
 extern "C" {
     fn log_write(s: *const u8);
+    fn log_printf(fmt: *const u8, ...);
 }
 
 #[no_mangle]
 pub extern "C" fn rust_kernel_init() {
     let msg = b"[RUST] Safe kernel components initialized\n\0";
     unsafe { log_write(msg.as_ptr()); }
+    caps::init();
+    ipc::init();
+    let stage = ipc::selftest();
+    if stage == 0 {
+        unsafe { log_write(b"[CAPS/IPC] capability + IPC selftest PASS\n\0".as_ptr()); }
+    } else {
+        unsafe {
+            log_printf(
+                b"[CAPS/IPC] selftest FAIL stage=%d\n\0".as_ptr(),
+                stage,
+            );
+        }
+    }
 }
 
 /* ---- memory/string primitives (replace kernel/core/string.c) ---- */

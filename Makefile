@@ -17,7 +17,7 @@ IMG := $(BUILD_DIR)/$(NAME).img
 CC := clang
 LD := ld.lld
 RUSTC := rustc
-ZIG ?= /tmp/opencode/qnu-tools/zig-x86_64-linux-0.15.2/zig
+ZIG ?= zig
 NASM ?= $(shell command -v nasm 2>/dev/null || echo /tmp/opencode/qnu-tools/extract_nasm/usr/bin/nasm)
 
 ifeq ($(ARCH),x86_64)
@@ -127,24 +127,17 @@ $(BUILD_DIR)/%.o: %.zig | dirs
 	@mkdir -p $(dir $@)
 	$(ZIG) build-obj $< $(TARGET_ZIG) -O ReleaseSmall -femit-bin=$@
 
-$(RUST_LIB): kernel/rust/src/lib.rs | dirs
+$(RUST_LIB): kernel/rust/src/lib.rs $(wildcard kernel/rust/src/*.rs) | dirs
 	@mkdir -p $(dir $@)
-	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib $< -o $@ 2>/dev/null; then \
-		echo "[rust] built for $(TARGET_RUST)"; \
-	else \
-		echo "[rust] target $(TARGET_RUST) unavailable, creating empty stub"; \
-		echo '' | $(CC) $(CFLAGS) -x c -c - -o $(BUILD_DIR)/rust/empty.o; \
-		ar rcs $@ $(BUILD_DIR)/rust/empty.o; \
-	fi
+	@$(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@ || { echo "[rust] build FAILED for $(TARGET_RUST) (install: rustup target add $(TARGET_RUST))"; exit 1; }
+	@echo "[rust] built for $(TARGET_RUST)"
 
 $(ZIG_OBJ): kernel/zig/src/init.zig | dirs
-	@if command -v $(ZIG) >/dev/null 2>&1; then \
-		$(ZIG) build-obj $< $(TARGET_ZIG) -O ReleaseSmall -femit-bin=$@; \
-	else \
-		echo "[zig] toolchain missing, using C fallback stub"; \
-		printf 'extern void log_write(const char*s); void zig_kernel_init(void){ log_write("[ZIG] System components initialized\\n"); }\n' > $(BUILD_DIR)/zig/stub.c; \
-		$(CC) $(CFLAGS) -c $(BUILD_DIR)/zig/stub.c -o $@; \
+	@if ! command -v $(ZIG) >/dev/null 2>&1; then \
+		echo "[zig] toolchain missing: ZIG='$(ZIG)' not found (zig 0.15.x required, override with ZIG=/path/to/zig)"; \
+		exit 1; \
 	fi
+	$(ZIG) build-obj $< $(TARGET_ZIG) -O ReleaseSmall -femit-bin=$@
 
 $(KERNEL): $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(RUST_LIB) $(ZIG_OBJ) | dirs
 	$(LD) $(LDFLAGS) $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(ZIG_OBJ) $(RUST_LIB) -o $@
