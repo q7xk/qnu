@@ -66,6 +66,11 @@ void pmm_init(void) {
         if (!bm_test(p)) { bm_set(p); free_pages_count--; }
     }
 
+    /* Reserve the physical page at 0x8000: the SMP AP startup
+     * trampoline lives there (kernel/core/smp.c) and must never be
+     * handed out by the allocator. */
+    if (total_pages > 8 && !bm_test(8)) { bm_set(8); free_pages_count--; }
+
     log_printf("[OK] PMM initialized (%lu free pages)\n", free_pages_count);
 }
 

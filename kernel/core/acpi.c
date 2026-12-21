@@ -46,6 +46,7 @@ static u64 hhdm;
 static u32 madt_lapic_addr;
 static u32 madt_ioapic_addr;
 static u32 madt_cpu_count;
+static u8 madt_apic_ids[64];
 static bool madt_found = false;
 
 static bool checksum_ok(void *ptr, usize len) {
@@ -66,7 +67,10 @@ static void parse_madt(struct madt *m) {
         if (e->length < 2) break;
         if (e->type == 0 && e->length >= 8) { /* Local APIC */
             u8 flags = *(p + 4);
-            if (flags & 1) madt_cpu_count++;
+            if (flags & 1) {
+                if (madt_cpu_count < 64) madt_apic_ids[madt_cpu_count] = *(p + 3);
+                madt_cpu_count++;
+            }
         } else if (e->type == 1 && e->length >= 12) { /* IOAPIC */
             madt_ioapic_addr = *(u32 *)(p + 4);
         } else if (e->type == 5 && e->length >= 12) { /* LAPIC address override */
@@ -131,3 +135,7 @@ void acpi_dump(void) {
 u32 acpi_madt_lapic(void) { return madt_lapic_addr; }
 u32 acpi_madt_ioapic(void) { return madt_ioapic_addr; }
 u32 acpi_madt_cpus(void) { return madt_cpu_count; }
+u32 acpi_madt_apic_id(u32 idx) {
+    if (idx < madt_cpu_count && idx < 64) return madt_apic_ids[idx];
+    return idx; /* QEMU-style sequential fallback */
+}
