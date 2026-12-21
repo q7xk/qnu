@@ -9,6 +9,7 @@
 typedef struct vfs_node {
     char name[64]; u32 type; u32 flags; u64 size; u8 *data; u32 cap; u32 checksum;
     struct vfs_node *parent; struct vfs_node *children; struct vfs_node *next;
+    u32 refcount;
 } vfs_node_t;
 void vfs_init(void);
 vfs_node_t *vfs_root(void);
@@ -17,6 +18,8 @@ vfs_node_t *vfs_create(const char *path, u32 type);
 vfs_node_t *vfs_mkdir(const char *path);
 vfs_node_t *vfs_subvol_create(const char *path);
 int vfs_snapshot(const char *src, const char *dst);
+void vfs_node_get(vfs_node_t *n);
+void vfs_node_put(vfs_node_t *n);
 int vfs_read(vfs_node_t *n, u64 off, void *buf, u64 len);
 int vfs_write(vfs_node_t *n, u64 off, const void *buf, u64 len);
 u32 vfs_checksum(vfs_node_t *n);

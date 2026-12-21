@@ -19,6 +19,7 @@ pub struct VfsNode {
     pub parent: *mut VfsNode,
     pub children: *mut VfsNode,
     pub next: *mut VfsNode,
+    pub refcount: u32,
 }
 
 static mut ROOT: VfsNode = VfsNode {
@@ -32,6 +33,7 @@ static mut ROOT: VfsNode = VfsNode {
     parent: core::ptr::null_mut(),
     children: core::ptr::null_mut(),
     next: core::ptr::null_mut(),
+    refcount: 1,
 };
 
 extern "C" {
@@ -118,6 +120,22 @@ pub unsafe extern "C" fn vfs_init() {
 #[no_mangle]
 pub unsafe extern "C" fn vfs_root() -> *mut VfsNode {
     &mut ROOT as *mut VfsNode
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn vfs_node_get(n: *mut VfsNode) {
+    if n.is_null() { return; }
+    (*n).refcount = (*n).refcount.saturating_add(1);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn vfs_node_put(n: *mut VfsNode) {
+    if n.is_null() { return; }
+    if (*n).refcount == 0 { return; }
+    (*n).refcount = (*n).refcount.saturating_sub(1);
+    if (*n).refcount == 0 {
+        free_node(n);
+    }
 }
 
 unsafe fn find_child(dir: *mut VfsNode, name: *const u8) -> *mut VfsNode {
@@ -230,6 +248,7 @@ pub unsafe extern "C" fn vfs_create(path: *const u8, node_type: u32) -> *mut Vfs
     (*n).parent = dir;
     (*n).next = (*dir).children;
     (*dir).children = n;
+    (*n).refcount = 1;
     n
 }
 
@@ -530,7 +549,7 @@ pub unsafe extern "C" fn vfs_remove(path: *const u8) -> i32 {
             } else {
                 (*dir).children = (*c).next;
             }
-            free_node(n);
+            vfs_node_put(n);
             return 0;
         }
         prev = c;
