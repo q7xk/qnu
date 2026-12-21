@@ -59,10 +59,11 @@ void ehci_init(void) {
                 u32 bar0 = pci_read32((u8)b, d, f, 0x10);
                 if (bar0 & 1) continue;
                 u64 mmio = bar0 & ~0xFULL;
-                vmm_map(mmio, mmio, 0x3);
-                volatile u32 *cap = (volatile u32 *)mmio;
+                u64 mmio_va = mmio + ehci_hhdm; /* HHDM VA: valid under any CR3 */
+                vmm_map(mmio_va, mmio, 0x3);
+                volatile u32 *cap = (volatile u32 *)mmio_va;
                 u8 caplen = (u8)(cap[0] & 0xFF);
-                volatile u32 *op = (volatile u32 *)(mmio + caplen);
+                volatile u32 *op = (volatile u32 *)(mmio_va + caplen);
                 op[EHCI_USBCMD / 4] |= EHCI_CMD_HCRESET;
                 for (int s = 0; s < 100000 && (op[EHCI_USBCMD / 4] & EHCI_CMD_HCRESET); s++);
 

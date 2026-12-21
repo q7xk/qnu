@@ -258,8 +258,11 @@ pub unsafe extern "C" fn ahci_init() {
                     continue;
                 }
                 let mmio = (bar5 as u64) & !0xFu64;
-                vmm_map(mmio, mmio, 0x3);
-                let hba = mmio as *mut HbaMem;
+                /* Map at HHDM VA (kernel half): identity VAs are not
+                 * present under user CR3s, and driver entry points run
+                 * in syscall context with the user address space loaded. */
+                vmm_map(mmio + HHDM, mmio, 0x3);
+                let hba = (mmio + HHDM) as *mut HbaMem;
                 let ghc = core::ptr::read_volatile(&(*hba).ghc);
                 core::ptr::write_volatile(&mut (*hba).ghc, ghc | (1 << 31));
                 let pi = core::ptr::read_volatile(&(*hba).pi);

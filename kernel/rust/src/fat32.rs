@@ -479,30 +479,39 @@ pub unsafe extern "C" fn fat32_write_file(
         }
     };
 
-    let mut c = old_clus;
-    let mut guard = 0;
-    while c >= 2 && c < 0x0FFF_FFF8 && guard < 10000 {
-        guard += 1;
-        let next = f.fat_next(c);
-        f.fat_set(c, 0);
-        c = next;
+    // Allocate and write the NEW chain first; the old chain is freed
+    // only after the new data is safely on disk, and every device
+    // write error is propagated (previously old data was freed up
+    // front and write errors ignored, so failures destroyed the
+    // file while reporting success).
+    let d = blk_get(f.blk);
+    if d.is_null() {
+        kfree(clbuf);
+        return -1;
     }
-
+    let wf = match (*d).write {
+        Some(w) => w,
+        None => {
+            kfree(clbuf);
+            return -1;
+        }
+    };
     let mut first = 0u32;
     let mut prev = 0u32;
     let mut written = 0u64;
     let src = buf as *const u8;
-    while written < len {
+    let mut failed = false;
+    while written < len && !failed {
         let clus = f.alloc_cluster();
         if clus == 0 {
-            kfree(clbuf);
-            return -1;
+            failed = true;
+            break;
         }
         if first == 0 {
             first = clus;
         }
-        if prev != 0 {
-            f.fat_set(prev, clus);
+        if prev != 0 && f.fat_set(prev, clus) < 0 {
+            failed = true;
         }
         let lba = f.first
             + f.rsvd as u64
@@ -514,25 +523,47 @@ pub unsafe extern "C" fn fat32_write_file(
         }
         let tmp = kmalloc(clus_bytes);
         if tmp.is_null() {
-            kfree(clbuf);
-            return -1;
+            failed = true;
+            break;
         }
         core::ptr::write_bytes(tmp, 0, clus_bytes);
         core::ptr::copy_nonoverlapping(src.add(written as usize), tmp, chunk as usize);
-        let d = blk_get(f.blk);
-        if !d.is_null() {
-            if let Some(wf) = (*d).write {
-                for s in 0..f.spc as u64 {
-                    wf(d, lba + s, 1, tmp.add((s as usize) * 512) as *const c_void);
-                }
+        let mut s = 0u64;
+        while s < f.spc as u64 && !failed {
+            if wf(d, lba + s, 1, tmp.add((s as usize) * 512) as *const c_void) < 0 {
+                failed = true;
             }
+            s += 1;
         }
         kfree(tmp);
         written += chunk;
         prev = clus;
     }
-    if prev != 0 {
-        f.fat_set(prev, 0x0FFF_FFFF);
+    if !failed && prev != 0 && f.fat_set(prev, 0x0FFF_FFFF) < 0 {
+        failed = true;
+    }
+    if failed {
+        let mut c = first;
+        let mut guard = 0;
+        while c >= 2 && c < 0x0FFF_FFF8 && guard < 10000 {
+            guard += 1;
+            let next = f.fat_next(c);
+            let _ = f.fat_set(c, 0);
+            c = next;
+        }
+        kfree(clbuf);
+        return -1;
+    }
+    // New chain is durable: free the old chain now.
+    {
+        let mut c = old_clus;
+        let mut guard = 0;
+        while c >= 2 && c < 0x0FFF_FFF8 && guard < 10000 {
+            guard += 1;
+            let next = f.fat_next(c);
+            let _ = f.fat_set(c, 0);
+            c = next;
+        }
     }
 
     let e = core::slice::from_raw_parts_mut(clbuf.add(ent_off), 32);
@@ -582,13 +613,102 @@ pub unsafe extern "C" fn fat32_write_file(
         + f.rsvd as u64
         + (f.nfats as u64) * (f.fatsz as u64)
         + ((f.root_clus - 2) as u64) * (f.spc as u64);
-    let d = blk_get(f.blk);
-    if !d.is_null() {
-        if let Some(wf) = (*d).write {
-            for s in 0..f.spc as u64 {
-                wf(d, root_lba + s, 1, clbuf.add((s as usize) * 512) as *const c_void);
+    let mut s = 0u64;
+    while s < f.spc as u64 {
+        if wf(d, root_lba + s, 1, clbuf.add((s as usize) * 512) as *const c_void) < 0 {
+            kfree(clbuf);
+            return -1;
+        }
+        s += 1;
+    }
+    kfree(clbuf);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn fat32_delete_file(
+    blk: *const u8,
+    first_lba: u64,
+    name: *const u8,
+) -> i32 {
+    if blk.is_null() || name.is_null() {
+        return -1;
+    }
+    let f = match FatInfo::parse(blk, first_lba) {
+        Some(v) => v,
+        None => return -1,
+    };
+    let mut want = [0u8; 16];
+    upper_cstr(&mut want, name);
+    let clus_bytes = (f.spc as usize) * 512;
+    let clbuf = kmalloc(clus_bytes);
+    if clbuf.is_null() {
+        return -1;
+    }
+    if f.read_cluster(f.root_clus, clbuf) < 0 {
+        kfree(clbuf);
+        return -1;
+    }
+    let mut ent_off = None;
+    let mut old_clus = 0u32;
+    let mut off = 0usize;
+    while off + 32 <= clus_bytes {
+        let e = core::slice::from_raw_parts(clbuf.add(off), 32);
+        if e[0] == 0 {
+            break;
+        }
+        if e[0] != 0xE5 && e[11] != 0x0F {
+            let mut n = format_83(e);
+            upper_slice(&mut n);
+            if eq16(&n, &want) {
+                ent_off = Some(off);
+                old_clus = (rd16(&e[26..28]) as u32) | ((rd16(&e[20..22]) as u32) << 16);
+                break;
             }
         }
+        off += 32;
+    }
+    let ent_off = match ent_off {
+        Some(o) => o,
+        None => {
+            kfree(clbuf);
+            return -1;
+        }
+    };
+    let mut c = old_clus;
+    let mut guard = 0;
+    while c >= 2 && c < 0x0FFF_FFF8 && guard < 10000 {
+        guard += 1;
+        let next = f.fat_next(c);
+        if f.fat_set(c, 0) < 0 {
+            kfree(clbuf);
+            return -1;
+        }
+        c = next;
+    }
+    let e = core::slice::from_raw_parts_mut(clbuf.add(ent_off), 32);
+    e[0] = 0xE5;
+    let root_lba = f.first
+        + f.rsvd as u64
+        + (f.nfats as u64) * (f.fatsz as u64)
+        + ((f.root_clus - 2) as u64) * (f.spc as u64);
+    let d = blk_get(f.blk);
+    if d.is_null() {
+        kfree(clbuf);
+        return -1;
+    }
+    if let Some(wf) = (*d).write {
+        let mut s = 0u64;
+        while s < f.spc as u64 {
+            if wf(d, root_lba + s, 1, clbuf.add((s as usize) * 512) as *const c_void) < 0 {
+                kfree(clbuf);
+                return -1;
+            }
+            s += 1;
+        }
+    } else {
+        kfree(clbuf);
+        return -1;
     }
     kfree(clbuf);
     0

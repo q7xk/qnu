@@ -14,6 +14,9 @@ typedef struct vfs_node {
     u32 mode;
     u32 uid;
     u32 gid;
+    u32 fat_backed;
+    u64 fat_lba;
+    char fat_blk[16];
 } vfs_node_t;
 void vfs_init(void);
 vfs_node_t *vfs_root(void);

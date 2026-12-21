@@ -81,6 +81,43 @@ void kmain(void) {
     { extern void disk_init(void); disk_init(); }
     { extern void usb_init(void); usb_init(); }
     vfs_init();
+    /* Persistent root: if a FAT32 volume exists on a real block
+     * device, materialize it into / (files stay FAT-backed and
+     * write through — see vfs.rs). RAMFS boot files below merge in
+     * afterwards; the RAM disk (ram0) is intentionally skipped. */
+    {
+        extern int part_scan_gpt(const char*, void*, int);
+        extern int part_scan_mbr(const char*, void*, int);
+        extern int fat32_list_root(const char*, unsigned long long, char (*)[64], int);
+        extern int vfs_mount_fat32(const char*, unsigned long long, const char*);
+        const char *cands[] = {"sata0", "sata1", "vda", "vd0"};
+        int mounted = 0;
+        typedef struct { unsigned long long first_lba, sectors; unsigned int type; _Bool gpt; } part_t;
+        for (unsigned ci = 0; ci < sizeof(cands)/sizeof(cands[0]) && !mounted; ci++) {
+            const char *blk = cands[ci];
+            part_t parts[4];
+            unsigned long long lba = 0;
+            int found = 0;
+            int np = part_scan_gpt(blk, parts, 4);
+            if (np <= 0) np = part_scan_mbr(blk, parts, 4);
+            for (int pi = 0; pi < np && pi < 4; pi++) {
+                if (parts[pi].type == 0x0B || parts[pi].type == 0x0C) { lba = parts[pi].first_lba; found = 1; break; }
+            }
+            if (!found && np > 0) { lba = parts[0].first_lba; found = 1; }
+            if (!found) {
+                char names[1][64];
+                if (fat32_list_root(blk, 0, names, 1) >= 0) { lba = 0; found = 1; }
+            }
+            if (found) {
+                int n = vfs_mount_fat32(blk, lba, "/");
+                if (n >= 0) {
+                    log_printf("[FAT] persistent root from %s lba=%lu (%d files)\n", blk, lba, n);
+                    mounted = 1;
+                }
+            }
+        }
+        if (!mounted) log_write("[FAT] no FAT32 root volume found, RAMFS root\n");
+    }
     vfs_mkdir("/home");
     vfs_subvol_create("/home/kullanici");
     vfs_create("/home/kullanici/readme.txt", VFS_FILE);

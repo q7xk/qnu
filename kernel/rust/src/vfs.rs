@@ -24,6 +24,9 @@ pub struct VfsNode {
     pub mode: u32,
     pub uid: u32,
     pub gid: u32,
+    pub fat_backed: u32,
+    pub fat_lba: u64,
+    pub fat_blk: [u8; 16],
 }
 
 static mut ROOT: VfsNode = VfsNode {
@@ -41,7 +44,17 @@ static mut ROOT: VfsNode = VfsNode {
     mode: 0o40755,
     uid: 0,
     gid: 0,
+    fat_backed: 0,
+    fat_lba: 0,
+    fat_blk: [0; 16],
 };
+
+/// Persistent FAT32 root mount state (set by vfs_mount_fat32 when the
+/// target is "/"). Files created directly under / while this is active
+/// become FAT-backed on first write (see vfs_write write-through).
+static mut FAT_ROOT_ACTIVE: bool = false;
+static mut FAT_ROOT_BLK: [u8; 16] = [0; 16];
+static mut FAT_ROOT_LBA: u64 = 0;
 
 extern "C" {
     fn kmalloc(size: usize) -> *mut u8;
@@ -523,6 +536,14 @@ pub unsafe extern "C" fn vfs_write(
         (*n).data = nd;
         (*n).cap = nc;
     }
+    /* Sparse write: zero the hole instead of exposing stale heap. */
+    if off > (*n).size && !(*n).data.is_null() {
+        core::ptr::write_bytes(
+            (*n).data.add((*n).size as usize),
+            0,
+            (off - (*n).size) as usize,
+        );
+    }
     if len > 0 {
         core::ptr::copy_nonoverlapping(buf as *const u8, (*n).data.add(off as usize), len as usize);
     }
@@ -531,6 +552,36 @@ pub unsafe extern "C" fn vfs_write(
     }
     /* Defer CRC32 to vfs_checksum/ls/info instead of hashing on every write. */
     (*n).checksum = 0;
+    /* FAT write-through: persist FAT-backed files, and files created
+     * directly under a FAT32-mounted root, to the backing FAT32
+     * volume (root-directory files, 8.3 names — documented v1 limit).
+     * A failed write-through reports -1 even though the RAM copy was
+     * updated, so callers do not mistake it for durable success. */
+    let fat_backed = (*n).fat_backed != 0;
+    let root_create =
+        !fat_backed && FAT_ROOT_ACTIVE && (*n).parent == &mut ROOT as *mut VfsNode;
+    if fat_backed || root_create {
+        let (blkname, lba) = if fat_backed {
+            ((*n).fat_blk, (*n).fat_lba)
+        } else {
+            (FAT_ROOT_BLK, FAT_ROOT_LBA)
+        };
+        if crate::fat32::fat32_write_file(
+            blkname.as_ptr(),
+            lba,
+            (*n).name.as_ptr(),
+            (*n).data as *const c_void,
+            (*n).size,
+        ) != 0
+        {
+            return -1;
+        }
+        if root_create {
+            (*n).fat_backed = 1;
+            (*n).fat_lba = lba;
+            (*n).fat_blk = blkname;
+        }
+    }
     len as i32
 }
 
@@ -666,6 +717,17 @@ pub unsafe extern "C" fn vfs_remove(path: *const u8) -> i32 {
     let n = lookup_ex(path, false, 0);
     if n.is_null() || n == &mut ROOT as *mut VfsNode {
         return -1;
+    }
+    if (*n).fat_backed != 0 {
+        /* Delete from the backing FAT32 volume first; propagate errors. */
+        if crate::fat32::fat32_delete_file(
+            (*n).fat_blk.as_ptr(),
+            (*n).fat_lba,
+            (*n).name.as_ptr(),
+        ) != 0
+        {
+            return -1;
+        }
     }
     let dir = (*n).parent;
     if dir.is_null() {
@@ -866,10 +928,33 @@ pub unsafe extern "C" fn vfs_mount_fat32(
             &mut sz,
         ) == 0
         {
-            vfs_write(node, 0, tmp as *const c_void, sz);
+            /* sz is the declared FAT size and can exceed the 64 KiB
+             * bounce buffer: clamp to the allocation. */
+            let wsz = if sz > 65536 { 65536 } else { sz };
+            if vfs_write(node, 0, tmp as *const c_void, wsz) >= 0 {
+                /* Mark FAT-backed for write-through persistence. */
+                let mut bi = 0;
+                while bi < 15 && *blk.add(bi) != 0 {
+                    (*node).fat_blk[bi] = *blk.add(bi);
+                    bi += 1;
+                }
+                (*node).fat_blk[bi] = 0;
+                (*node).fat_lba = first_lba;
+                (*node).fat_backed = 1;
+            }
         }
         kfree(tmp);
     }
     mount_add(blk, target, b"fat32\0".as_ptr(), first_lba);
+    if str_eq(target, b"/\0".as_ptr()) {
+        let mut bi = 0;
+        while bi < 15 && *blk.add(bi) != 0 {
+            FAT_ROOT_BLK[bi] = *blk.add(bi);
+            bi += 1;
+        }
+        FAT_ROOT_BLK[bi] = 0;
+        FAT_ROOT_LBA = first_lba;
+        FAT_ROOT_ACTIVE = true;
+    }
     n
 }

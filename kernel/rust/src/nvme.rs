@@ -238,7 +238,7 @@ pub unsafe extern "C" fn nvme_init() {
                     continue;
                 }
                 let mmio = (bar0 as u64) & !0xFu64;
-                vmm_map(mmio, mmio, 0x3);
+                vmm_map(mmio + HHDM, mmio, 0x3); /* HHDM VA: reachable under any CR3 */
                 if NVME_COUNT >= 8 {
                     break;
                 }
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn nvme_init() {
                     continue;
                 }
                 core::ptr::write_bytes(c as *mut u8, 0, core::mem::size_of::<NvmeCtrl>());
-                (*c).mmio = mmio as *mut u32;
+                (*c).mmio = (mmio + HHDM) as *mut u32;
                 (*c).nsid = 1;
                 (*c).aq_id = 1;
                 (*c).dstrd = 4 << (rd32((*c).mmio, NVME_CAP + 4) & 0xF);
