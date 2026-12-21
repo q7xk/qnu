@@ -6,6 +6,7 @@
 #include <qnu/sched.h>
 #include <qnu/boot.h>
 #include <qnu/uaccess.h>
+#include <qnu/tty.h>
 
 #define MAX_FD PROC_FD_MAX
 #define PIPE_BUF 1024
@@ -263,7 +264,16 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
                     for (u64 i = 0; i < len; i++) buf[i] = 0;
                     return (i64)len;
                 }
-                if (node && (node->flags & VFS_DEV) && is_dev(node, "console")) return 0;
+                if (node && (node->flags & VFS_DEV) &&
+                    (is_dev(node, "console") || is_dev(node, "tty"))) {
+                    /* Blocking TTY read (canonical/raw per tty flags). */
+                    if (len == 0) return 0;
+                    for (;;) {
+                        int n = tty_read(buf, (u32)len);
+                        if (n > 0) return n;
+                        __asm__ volatile("sti; hlt; cli" ::: "memory");
+                    }
+                }
                 int r = vfs_read(node, cur->fds[fd].off, buf, len);
                 if (r > 0) cur->fds[fd].off += r;
                 return r;
@@ -290,7 +300,8 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
                 vfs_node_t *node = cur->fds[fd].node;
                 if (node && (node->flags & VFS_DEV) &&
                     (is_dev(node, "null") || is_dev(node, "zero"))) return (i64)len;
-                if (node && (node->flags & VFS_DEV) && is_dev(node, "console")) {
+                if (node && (node->flags & VFS_DEV) &&
+                    (is_dev(node, "console") || is_dev(node, "tty"))) {
                     for (u64 i = 0; i < len; i++) { char c[2] = {buf[i], 0}; log_write(c); }
                     return (i64)len;
                 }

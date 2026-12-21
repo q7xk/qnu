@@ -40,7 +40,5 @@ typedef struct {
 
 int signal_send(int pid, int sig);
 int signal_kill_pgid(int pgid, int sig);
-int signal_procmask(int how, const sigset_t *set, sigset_t *oldset);
-sigset_t signal_pending(void);
 
 #endif

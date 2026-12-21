@@ -2,38 +2,25 @@
 #include <qnu/proc.h>
 #include <qnu/log.h>
 
-static sigset_t global_mask = 0;
-static sigset_t global_pending = 0;
+/* Process-group / per-process signal delivery on top of proc.c's
+ * pending-signal machinery. (The previous implementation only logged
+ * "delivered" and manipulated a global mask no syscall used — fake
+ * success. Per-process masks live in proc_t via rt_sigprocmask.) */
 
 int signal_send(int pid, int sig) {
     if (sig <= 0 || sig >= POSIX_NSIG) return -1;
     if (pid <= 0) return -1;
-    u32 bit = 1u << (u32)sig;
-    if (sig != POSIX_SIGKILL && sig != POSIX_SIGSTOP && (global_mask & bit)) {
-        global_pending |= bit;
-        return 0;
-    }
-    log_printf("[SIGNAL] delivered sig=%d to pid=%d\n", sig, pid);
-    return 0;
+    return proc_kill(pid, sig) == 0 ? 0 : -1;
 }
 
 int signal_kill_pgid(int pgid, int sig) {
     if (pgid <= 0 || sig <= 0 || sig >= POSIX_NSIG) return -1;
-    log_printf("[SIGNAL] delivered sig=%d to pgid=%d\n", sig, pgid);
-    return 0;
-}
-
-int signal_procmask(int how, const sigset_t *set, sigset_t *oldset) {
-    if (oldset) *oldset = global_mask;
-    if (!set) return 0;
-    sigset_t s = *set & ~((1u << POSIX_SIGKILL) | (1u << POSIX_SIGSTOP));
-    if (how == SIG_BLOCK) global_mask |= s;
-    else if (how == SIG_UNBLOCK) global_mask &= ~s;
-    else if (how == SIG_SETMASK) global_mask = s;
-    else return -1;
-    return 0;
-}
-
-sigset_t signal_pending(void) {
-    return global_pending;
+    int n = 0;
+    for (int i = 0; i < MAX_PROC; i++) {
+        proc_t *p = proc_at(i);
+        if (!p || p->state == PROC_UNUSED || p->pid <= 0) continue;
+        if (p->pgid != pgid) continue;
+        if (proc_kill(p->pid, sig) == 0) n++;
+    }
+    return n > 0 ? 0 : -1;
 }

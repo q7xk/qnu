@@ -22,7 +22,7 @@
 /* User address of the signal-return trampoline mapped into every process. */
 #define QNU_SIG_TRAMPOLINE_VA 0x0000000000100000ULL
 
-typedef enum { PROC_UNUSED = 0, PROC_READY, PROC_RUNNING, PROC_SLEEPING, PROC_ZOMBIE } proc_state_t;
+typedef enum { PROC_UNUSED = 0, PROC_READY, PROC_RUNNING, PROC_SLEEPING, PROC_ZOMBIE, PROC_STOPPED } proc_state_t;
 
 typedef struct {
     vfs_node_t *node;
@@ -36,6 +36,7 @@ typedef struct {
 typedef struct proc {
     int pid;
     int ppid;
+    int pgid; /* process group id (job control) */
     u32 uid, gid;
     proc_state_t state;
     char name[32];
@@ -48,6 +49,7 @@ typedef struct proc {
     u64 cr3;
     int task_slot;             /* scheduler slot, -1 if none */
     int wait_pid;              /* pid passed to wait4 when blocked */
+    int stop_sig;              /* signal that stopped us (WUNTRACED) */
     proc_fd_t fds[PROC_FD_MAX];
     char cwd[128];
     u64 sig_handlers[32];
@@ -68,6 +70,7 @@ proc_t *proc_current(void);
 void proc_set_current(proc_t *p);
 proc_t *proc_alloc(const char *name);
 proc_t *proc_get(int pid);
+proc_t *proc_at(int idx); /* kernel-internal table iteration */
 int proc_exec(const char *path, char *const argv[], char *const envp[]);
 int proc_exec_replace(const char *path, char *const argv[], char *const envp[]);
 int proc_fork(void);

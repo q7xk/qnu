@@ -54,6 +54,7 @@ proc_t *proc_alloc(const char *name) {
         __builtin_memset(p, 0, sizeof(*p));
         p->pid = next_pid++;
         p->ppid = current ? current->pid : 0;
+        p->pgid = (current && current->pid > 0 && current->pgid > 0) ? current->pgid : p->pid;
         /* Inherit credentials from the parent (kernel/shell spawns
          * still get uid 0 = the single-user default). */
         p->uid = current ? current->uid : 0;
@@ -74,6 +75,11 @@ proc_t *proc_alloc(const char *name) {
         return p;
     }
     return NULL;
+}
+
+proc_t *proc_at(int idx) {
+    if (idx < 0 || idx >= MAX_PROC) return NULL;
+    return &procs[idx];
 }
 
 proc_t *proc_get(int pid) {
@@ -172,15 +178,13 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     /* fd_alloc* starts at fd 3, so nothing ever installs stdin/stdout/stderr.
      * Install /dev/null as fds 0/1/2 so programs have working standard streams. */
     {
-        /* stdin: /dev/null (EOF until TTY wiring lands);
-         * stdout/stderr: /dev/console (serial log). */
+        /* stdio: /dev/console (serial log; stdin reads via TTY layer). */
         vfs_node_t *null = vfs_lookup("/dev/null");
         vfs_node_t *console = vfs_lookup("/dev/console");
         for (int fd = 0; fd < 3; fd++) {
             p->fds[fd].used = true;
             p->fds[fd].type = QNU_FD_FILE;
-            p->fds[fd].node = (fd == 0) ? (console ? console : null) : (console ? console : null);
-            if (fd == 0) p->fds[fd].node = null;
+            p->fds[fd].node = console ? console : null;
             p->fds[fd].off = 0;
             p->fds[fd].pipe = NULL;
             p->fds[fd].open_flags = 2; /* RDWR */
@@ -396,18 +400,25 @@ int proc_kill(int pid, int sig) {
     if (current && current->pid > 0 && current->uid != 0 &&
         current->uid != p->uid) return -1; /* EPERM (branch convention) */
     p->pending_sigs |= (1u << (sig - 1));
+    if (p->state == PROC_STOPPED && (sig == 18 || sig == QNU_SIGKILL))
+        p->state = PROC_READY; /* CONT resumes; KILL must reach a stopped task to die */
     sched_wake_proc(p);
     if (p == current) sched_request_switch();
     return 0;
 }
 
 i64 proc_wait4(int pid, int *status, int options) {
-    if (status && !user_range_write_ok(status, sizeof(int))) return -14;
-    if (!current || current->pid <= 0) return -10; /* -ECHILD */
+    if (!current) return -10; /* -ECHILD */
+    /* Kernel-shell callers (pid 0) pass kernel status pointers. */
+    if (status && current->pid > 0 && !user_range_write_ok(status, sizeof(int))) return -14;
     if (pid > 0) {
         proc_t *t = proc_get(pid);
         if (!t || t->ppid != current->pid) return -10; /* only our children */
     }
+    /* The sti/hlt loop below ends with cli; save/restore IF so a
+     * kernel-context caller (shell, IF=1) survives the wait. */
+    u64 saved_flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(saved_flags) :: "memory");
     /* Blocking waits use a sti/hlt rescan loop (syscall entry runs with
      * interrupts off): block-then-return-0 lost the child pid and could
      * lose the wakeup entirely. Final scan+reap runs with IRQs off, so
@@ -419,15 +430,25 @@ i64 proc_wait4(int pid, int *status, int options) {
             proc_t *p = &procs[i];
             if (p->state == PROC_UNUSED || p->ppid != current->pid) continue;
             if (pid > 0 && p->pid != pid) continue;
+            if (p->state == PROC_STOPPED && (options & 2)) { /* WUNTRACED */
+                if (status) *status = ((p->stop_sig & 0xff) << 8) | 0x7f;
+                int spid = p->pid;
+                __asm__ volatile("pushq %0; popfq" :: "r"(saved_flags) : "memory");
+                return spid;
+            }
             if (p->state != PROC_ZOMBIE) { has_child = true; continue; }
             if (status) *status = (p->exit_code & 0xff) << 8;
             int rpid = p->pid;
             proc_release_resources(p);
             if (current) current->wait_pid = -1;
+            __asm__ volatile("pushq %0; popfq" :: "r"(saved_flags) : "memory");
             return rpid;
         }
-        if (options & 1) return 0; /* WNOHANG */
-        if (!has_child) return -10; /* -ECHILD */
+        if (options & 1) return 0; /* WNOHANG (pre-hlt, flags untouched) */
+        if (!has_child) {
+            __asm__ volatile("pushq %0; popfq" :: "r"(saved_flags) : "memory");
+            return -10; /* -ECHILD */
+        }
         __asm__ volatile("sti; hlt; cli" ::: "memory");
     }
 }
@@ -497,8 +518,22 @@ void proc_check_signals(void *frame) {
         if (!(pending & bit)) continue;
         if (sig != QNU_SIGKILL && (current->sigmask & bit)) continue;
         current->pending_sigs &= ~bit;
+        if (sig == 18) { /* SIGCONT: resume if stopped (custom handler subset) */
+            if (current->state == PROC_STOPPED) {
+                current->state = PROC_READY;
+                sched_wake_proc(current);
+            }
+            continue;
+        }
         u64 handler = current->sig_handlers[sig];
         if (handler == QNU_SIG_IGN) continue;
+        if (handler == QNU_SIG_DFL && (sig == 19 || sig == 20)) {
+            /* SIGSTOP/SIGTSTP default action: stop this task. */
+            current->stop_sig = sig;
+            sched_block_current(0);
+            current->state = PROC_STOPPED;
+            return;
+        }
         task_frame_t *f = (task_frame_t *)frame;
         if (handler == QNU_SIG_DFL) {
             if (fatal_signal(sig)) { proc_exit(128 + sig); return; }

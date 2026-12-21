@@ -12,6 +12,7 @@
 #include <qnu/sched.h>
 #include <qnu/proc.h>
 #include <qnu/part.h>
+#include <qnu/tty.h>
 
 static char buf[160];
 static int len = 0;
@@ -34,13 +35,62 @@ static void resolve_path(const char *in, char *out, int m){
 
 static void prompt(void){ log_printf("qnu:%s# ", cwd); }
 
+/* ---- job control (fg/bg/jobs) ---- */
+#define MAX_JOBS 8
+static int job_pids[MAX_JOBS];
+static int fg_pid = 0;
+
+static void job_add(int pid) {
+    for (int i = 0; i < MAX_JOBS; i++) if (!job_pids[i]) { job_pids[i] = pid; return; }
+}
+static void job_remove(int pid) {
+    for (int i = 0; i < MAX_JOBS; i++) if (job_pids[i] == pid) job_pids[i] = 0;
+}
+static int job_find(const char *spec) {
+    if (!spec || !*spec) {
+        for (int i = MAX_JOBS - 1; i >= 0; i--) if (job_pids[i]) return job_pids[i];
+        return 0;
+    }
+    if (spec[0] == '%') {
+        int idx = 0, seen = 0;
+        for (int i = 1; spec[i] >= '0' && spec[i] <= '9'; i++) idx = idx * 10 + (spec[i] - '0');
+        for (int i = 0; i < MAX_JOBS; i++) if (job_pids[i]) { if (++seen == idx) return job_pids[i]; }
+        return 0;
+    }
+    int pid = 0;
+    for (int i = 0; spec[i] >= '0' && spec[i] <= '9'; i++) pid = pid * 10 + (spec[i] - '0');
+    return pid;
+}
+
+/* Wait for a foreground job; shell_poll stops draining the TTY while
+ * we block here (this thread is the only input consumer), so the job
+ * owns stdin. Ctrl-C/Ctrl-Z go to its process group via the TTY. */
+static void shell_fg_wait(int pid) {
+    fg_pid = pid;
+    tty_set_pgid(pid);
+    for (;;) {
+        int st = 0;
+        i64 w = proc_wait4(pid, &st, 2 /* WUNTRACED */);
+        if (w < 0) break;
+        proc_t *p = proc_get(pid);
+        if (p && p->state == PROC_STOPPED) {
+            job_add(pid);
+            log_printf("[job] %d stopped\n", pid);
+            break;
+        }
+        break; /* exited and reaped */
+    }
+    fg_pid = 0;
+    tty_set_pgid(0);
+}
+
 static void run_cmd(const char *cmd) {
     char a[32]; int i=0; while(cmd[i] && cmd[i]!=' ' && i<31){a[i]=cmd[i];i++;} a[i]=0;
     const char *rest = arg1(cmd);
     char p1[128], p2[128], r1[128], r2[128]; const char *rp=rest; next_arg(&rp,p1,128); next_arg(&rp,p2,128); resolve_path(p1,r1,128); resolve_path(p2,r2,128);
 
     if (streq(a,"help")) {
-        log_write("GNU/FreeBSD-like builtins: help uname echo pwd cd ls cat touch mkdir rm cp mv ps df mount env id whoami date uptime free sysctl info subvol snap wifi bluetooth pci acpi cpu mem heap memmap ticks reboot clear\n");
+        log_write("GNU/FreeBSD-like builtins: help jobs fg bg uname echo pwd cd ls cat touch mkdir rm cp mv ps df mount env id whoami date uptime free sysctl info subvol snap wifi bluetooth pci acpi cpu mem heap memmap ticks reboot clear\n");
     } else if (streq(a,"uname")) {
         if(streq(p1,"-a")) log_write("QNU qnu 0.1 QNU Kernel x86_64\n");
         else log_write("QNU\n");
@@ -55,6 +105,24 @@ static void run_cmd(const char *cmd) {
     else if (streq(a,"cp")) { if(*p1&&*p2){ if(vfs_copy(r1,r2)==0){} else log_write("cp: err\n"); } }
     else if (streq(a,"mv")) { if(*p1&&*p2){ if(vfs_rename(r1,r2)==0){} else log_write("mv: err\n"); } }
     else if (streq(a,"ps")) { sched_ps(); }
+    else if (streq(a,"jobs")) {
+        int shown = 0;
+        for (int i = 0; i < MAX_JOBS; i++) if (job_pids[i]) {
+            proc_t *p = proc_get(job_pids[i]);
+            const char *st = !p ? "Done" : p->state == PROC_STOPPED ? "Stopped" : p->state == PROC_ZOMBIE ? "Done" : "Running";
+            log_printf("[%d] pid=%d %s\n", ++shown, job_pids[i], st);
+        }
+    }
+    else if (streq(a,"fg")) {
+        int pid = job_find(*p1 ? p1 : NULL);
+        if (!pid) log_write("fg: no such job\n");
+        else { job_remove(pid); proc_kill(pid, 18); shell_fg_wait(pid); }
+    }
+    else if (streq(a,"bg")) {
+        int pid = job_find(*p1 ? p1 : NULL);
+        if (!pid) log_write("bg: no such job\n");
+        else { proc_kill(pid, 18); log_printf("[bg] %d resumed\n", pid); }
+    }
     else if (streq(a,"df")) { const struct qnu_boot_info*bi=boot_info_get(); log_printf("Filesystem 1K-blocks Used Available Use%% Mounted\nramfs %lu %lu %lu 0%% /\n", bi->total_memory/1024, (bi->total_memory-bi->usable_memory)/1024, bi->usable_memory/1024); }
     else if (streq(a,"mount")) {
         if(*p1 && streq(p1,"-t")){
@@ -107,7 +175,7 @@ static void run_cmd(const char *cmd) {
     else if (streq(a,"ticks")) { extern u64 pit_get_ticks(void); log_printf("ticks=%lu sched=%lu\n", pit_get_ticks(), sched_get_ticks()); }
     else if (streq(a,"reboot")) { log_write("Rebooting...\n"); struct {u16 l;u64 b;} __attribute__((packed)) idtr={0,0}; __asm__ volatile("lidt %0; int $0x03"::"m"(idtr)); }
     else if (streq(a,"clear")) { log_write("\n"); }
-    else if (streq(a,"exec")) { if(*p1){ /* parse simple argv */ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; /* first token already p1; parse rest */ exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; char *a=(char*)kmalloc(32); int k=0; while(tmp[k]&&k<31){a[k]=tmp[k];k++;} a[k]=0; exec_argv[ai++]=a; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv,NULL); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
+    else if (streq(a,"exec")) { if(*p1){ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; int bg=0; exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; if(streq(tmp,"&")){ bg=1; break; } char *aa=(char*)kmalloc(32); int k=0; while(tmp[k]&&k<31){aa[k]=tmp[k];k++;} aa[k]=0; exec_argv[ai++]=aa; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv,NULL); log_printf("[exec] rc=%d\n", rc); if(rc>0){ if(bg){ job_add(rc); log_printf("[bg] %d\n", rc); } else shell_fg_wait(rc); } } else log_write("usage: exec /bin/hello [&]\n"); }
     else if (streq(a,"version")) { log_write("QNU Kernel 0.1\n"); }
     else if (len>0) { log_printf("sh: command not found: %s\n", a); }
 }
@@ -129,10 +197,22 @@ void shell_init(void) {
     run_cmd("exec /bin/testabi");
 #endif
 }
-void shell_input_char(char c) {
-    if(!ready) return; if(c=='\r') c='\n';
-    if(c=='\n'){ log_write("\n"); buf[len]=0; run_cmd(buf); len=0; prompt(); return; }
-    if((c=='\b'||c==127)&&len>0){ len--; log_write("\b \b"); return; }
-    if(c>=32 && c<127 && len<159){ buf[len++]=c; char s[2]={c,0}; log_write(s); }
+/* Characters arrive here from the TTY layer (canonical mode: editing
+ * and echo already done there, delivered lines are final). */
+static void shell_line_char(char c) {
+    if(!ready) return;
+    if(c=='\r') c='\n';
+    if(c=='\n'){ if(len==0) return; buf[len]=0; len=0; run_cmd(buf); prompt(); return; }
+    if(c=='\b'||c==127){ if(len>0) len--; return; }
+    if(c>=32 && c<127 && len<159){ buf[len++]=c; }
 }
-void shell_poll(void) { proc_reap_any(); if (inb(0x3FD) & 1) { char c=(char)inb(0x3F8); shell_input_char(c); } }
+void shell_poll(void) {
+    /* Reap exited background/foreground children of the shell. */
+    for (;;) { int stmp; i64 r = proc_wait4(-1, &stmp, 1); if (r <= 0) break; job_remove((int)r); }
+    proc_reap_any();
+    if (inb(0x3FD) & 1) { char c=(char)inb(0x3F8); tty_input_char(c); }
+    if (!fg_pid) {
+        char c;
+        while (tty_read(&c, 1) > 0) shell_line_char(c);
+    }
+}

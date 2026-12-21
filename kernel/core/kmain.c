@@ -45,6 +45,7 @@ void kmain(void) {
 
     log_init();
     console_init(bi->fb_addr, bi->fb_width, bi->fb_height, bi->fb_pitch, bi->fb_bpp);
+    { extern void tty_init(void); tty_init(); }
 
     log_write("QNU Kernel 0.1\n");
     log_write("Independent Operating System Kernel\n\n");
@@ -91,6 +92,7 @@ void kmain(void) {
     { vfs_node_t*n=vfs_create("/dev/null",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
     { vfs_node_t*n=vfs_create("/dev/zero",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
     { vfs_node_t*n=vfs_create("/dev/console",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
+    { vfs_node_t*n=vfs_create("/dev/tty",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = 0020666; } }
     { vfs_node_t*n=vfs_create("/proc",VFS_DIR); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
     { vfs_node_t*n=vfs_create("/proc/version",VFS_FILE); if(n){ const char*s="QNU version 0.1\n"; vfs_write(n,0,s,18); } }
     { vfs_node_t*n=vfs_create("/proc/cpuinfo",VFS_FILE); if(n){ const char*s="processor: 0\narch: x86_64\n"; vfs_write(n,0,s,26); } }
@@ -104,6 +106,7 @@ void kmain(void) {
     pit_init(100);
     pic_clear_mask(0);
     pic_clear_mask(1);
+    pic_clear_mask(4); /* COM1 serial RX */
     keyboard_init();
     log_ok("Timer initialized");
 
