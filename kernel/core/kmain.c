@@ -88,10 +88,10 @@ void kmain(void) {
     vfs_write(vfs_lookup("/hello.txt"), 0, "Hello from QNU ramfs\n", 21);
     { extern void userland_install(void); userland_install(); }
     vfs_mkdir("/dev");
-    { vfs_node_t*n=vfs_create("/dev/null",VFS_FILE); if(n) n->flags|=VFS_DEV; }
-    { vfs_node_t*n=vfs_create("/dev/zero",VFS_FILE); if(n) n->flags|=VFS_DEV; }
-    { vfs_node_t*n=vfs_create("/dev/console",VFS_FILE); if(n) n->flags|=VFS_DEV; }
-    { vfs_node_t*n=vfs_create("/proc",VFS_DIR); if(n) n->flags|=VFS_DEV; }
+    { vfs_node_t*n=vfs_create("/dev/null",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
+    { vfs_node_t*n=vfs_create("/dev/zero",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
+    { vfs_node_t*n=vfs_create("/dev/console",VFS_FILE); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
+    { vfs_node_t*n=vfs_create("/proc",VFS_DIR); if(n){ n->flags|=VFS_DEV; n->mode = (n->type==VFS_DIR ? 0040755 : 0020666); } }
     { vfs_node_t*n=vfs_create("/proc/version",VFS_FILE); if(n){ const char*s="QNU version 0.1\n"; vfs_write(n,0,s,18); } }
     { vfs_node_t*n=vfs_create("/proc/cpuinfo",VFS_FILE); if(n){ const char*s="processor: 0\narch: x86_64\n"; vfs_write(n,0,s,26); } }
     { vfs_node_t*n=vfs_create("/proc/meminfo",VFS_FILE); if(n){ const char*s="MemTotal: available\n"; vfs_write(n,0,s,20); } }

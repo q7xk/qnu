@@ -2130,7 +2130,101 @@ fn util_diff(args: &[&str]) -> i32 {
 const TOOL_LIST: &str = "GNU-style core utilities (QNU Rust multicall): \\
 ls cat echo pwd cp mv rm mkdir rmdir touch head tail wc grep find du stat \\
 uname hostname whoami id env printenv date sleep true false test kill \\
-hexdump dd sort uniq cut tr basename dirname seq yes diff\n";
+hexdump dd sort uniq cut tr basename dirname seq yes diff chmod\n";
+
+fn parse_octal(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    let mut v = 0u32;
+    for &b in s.as_bytes() {
+        if !(b'0'..=b'7').contains(&b) {
+            return None;
+        }
+        v = v * 8 + (b - b'0') as u32;
+    }
+    Some(v)
+}
+
+fn chmod_tree(path: &str, mode: u32) -> i32 {
+    let mut sys_path = [0u8; 256];
+    let p = match cpath(path, &mut sys_path) {
+        v if v >= 0 => v,
+        _ => return 1,
+    };
+    if is_err(sys2(90, p, mode as i64)) {
+        return 1;
+    }
+    let mut st = Stat::new();
+    if stat(path, &mut st) == 0 && st.is_dir() {
+        let fd = open(path, O_RDONLY);
+        if fd >= 0 {
+            let mut names = [[0u8; 64]; 32];
+            let mut count = 0usize;
+            let mut name = [0u8; 128];
+            let mut dtype = 0u8;
+            while getdents1(fd, &mut name, &mut dtype) > 0 {
+                let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                if end == 0 || count >= 32 {
+                    continue;
+                }
+                names[count][..end].copy_from_slice(&name[..end]);
+                count += 1;
+            }
+            close(fd);
+            for i in 0..count {
+                let end = names[i].iter().position(|&c| c == 0).unwrap_or(64);
+                let nm = path_str(&names[i][..end]);
+                if nm == "." || nm == ".." {
+                    continue;
+                }
+                let mut buf = [0u8; 256];
+                if let Some(m) = join_path(path, nm, &mut buf) {
+                    chmod_tree(path_str(&buf[..m]), mode);
+                }
+            }
+        }
+    }
+    0
+}
+
+fn util_chmod(args: &[&str]) -> i32 {
+    let recursive = has_flag(args, b'R');
+    let mut pos = [""; 32];
+    let n = positionals(args, &mut pos);
+    if n < 2 {
+        eprint_str("chmod: missing operand\n");
+        return 1;
+    }
+    let mode = match parse_octal(pos[0]) {
+        Some(m) => m,
+        None => {
+            eprint_str("chmod: invalid mode (octal expected)\n");
+            return 1;
+        }
+    };
+    let mut rc = 0;
+    for &path in pos[1..n].iter() {
+        if recursive {
+            if chmod_tree(path, mode) != 0 {
+                err1("chmod", path, "cannot change mode");
+                rc = 1;
+            }
+        } else {
+            let mut buf = [0u8; 256];
+            match cpath(path, &mut buf) {
+                v if v >= 0 => {
+                    if is_err(sys2(90, v, mode as i64)) {
+                        err1("chmod", path, "cannot change mode");
+                        rc = 1;
+                    }
+                }
+                _ => rc = 1,
+            }
+        }
+    }
+    rc
+}
 
 fn util_list(_args: &[&str]) -> i32 {
     print_str(TOOL_LIST);
@@ -2180,6 +2274,7 @@ fn dispatch(name: &str, args: &[&str]) -> i32 {
         "seq" => util_seq(args),
         "yes" => util_yes(args),
         "diff" => util_diff(args),
+        "chmod" => util_chmod(args),
         "--help" | "-help" | "help" => util_list(args),
         _ => {
             eprint_str("utils: unknown tool `");

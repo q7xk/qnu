@@ -10,6 +10,9 @@ typedef struct vfs_node {
     char name[64]; u32 type; u32 flags; u64 size; u8 *data; u32 cap; u32 checksum;
     struct vfs_node *parent; struct vfs_node *children; struct vfs_node *next;
     u32 refcount;
+    u32 mode;
+    u32 uid;
+    u32 gid;
 } vfs_node_t;
 void vfs_init(void);
 vfs_node_t *vfs_root(void);

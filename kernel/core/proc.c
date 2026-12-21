@@ -54,7 +54,10 @@ proc_t *proc_alloc(const char *name) {
         __builtin_memset(p, 0, sizeof(*p));
         p->pid = next_pid++;
         p->ppid = current ? current->pid : 0;
-        p->uid = 0; p->gid = 0;
+        /* Inherit credentials from the parent (kernel/shell spawns
+         * still get uid 0 = the single-user default). */
+        p->uid = current ? current->uid : 0;
+        p->gid = current ? current->gid : 0;
         p->state = PROC_READY;
         p->task_slot = -1;
         p->wait_pid = -1;
@@ -169,21 +172,25 @@ int proc_exec(const char *path, char *const argv[], char *const envp[]) {
     /* fd_alloc* starts at fd 3, so nothing ever installs stdin/stdout/stderr.
      * Install /dev/null as fds 0/1/2 so programs have working standard streams. */
     {
+        /* stdin: /dev/null (EOF until TTY wiring lands);
+         * stdout/stderr: /dev/console (serial log). */
         vfs_node_t *null = vfs_lookup("/dev/null");
+        vfs_node_t *console = vfs_lookup("/dev/console");
         for (int fd = 0; fd < 3; fd++) {
             p->fds[fd].used = true;
             p->fds[fd].type = QNU_FD_FILE;
-            p->fds[fd].node = null;
+            p->fds[fd].node = (fd == 0) ? (console ? console : null) : (console ? console : null);
+            if (fd == 0) p->fds[fd].node = null;
             p->fds[fd].off = 0;
             p->fds[fd].pipe = NULL;
-            if (null) vfs_node_get(null);
+            p->fds[fd].open_flags = 2; /* RDWR */
+            if (p->fds[fd].node) vfs_node_get(p->fds[fd].node);
         }
     }
 
     u64 cr3 = vmm_new_address_space();
     if (!cr3) { p->state = PROC_UNUSED; return -12; }
     p->cr3 = cr3;
-    u64 *pml4_root = (u64 *)(cr3 + hhdm());
     u64 entry = 0;
     u64 old_cr3 = vmm_current_cr3();
 
@@ -385,6 +392,9 @@ int proc_kill(int pid, int sig) {
     if (sig < 1 || sig > 31) return -22;
     proc_t *p = proc_get(pid);
     if (!p) return -3;
+    /* Permission: root, self, or same real uid may signal. */
+    if (current && current->pid > 0 && current->uid != 0 &&
+        current->uid != p->uid) return -1; /* EPERM (branch convention) */
     p->pending_sigs |= (1u << (sig - 1));
     sched_wake_proc(p);
     if (p == current) sched_request_switch();

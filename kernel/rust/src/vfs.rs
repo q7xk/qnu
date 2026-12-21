@@ -20,6 +20,9 @@ pub struct VfsNode {
     pub children: *mut VfsNode,
     pub next: *mut VfsNode,
     pub refcount: u32,
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
 }
 
 static mut ROOT: VfsNode = VfsNode {
@@ -34,6 +37,9 @@ static mut ROOT: VfsNode = VfsNode {
     children: core::ptr::null_mut(),
     next: core::ptr::null_mut(),
     refcount: 1,
+    mode: 0o40755,
+    uid: 0,
+    gid: 0,
 };
 
 extern "C" {
@@ -98,6 +104,9 @@ unsafe fn new_node(name: *const u8, node_type: u32, flags: u32) -> *mut VfsNode 
     str_cp((*n).name.as_mut_ptr(), name, 64);
     (*n).node_type = node_type;
     (*n).flags = flags;
+    (*n).mode = if node_type == VFS_DIR { 0o40755 } else { 0o100644 };
+    (*n).uid = 0;
+    (*n).gid = 0;
     n
 }
 
@@ -268,6 +277,9 @@ unsafe fn clone_node(src: *mut VfsNode, parent: *mut VfsNode) -> *mut VfsNode {
     }
     (*n).size = (*src).size;
     (*n).checksum = (*src).checksum;
+    (*n).mode = (*src).mode;
+    (*n).uid = (*src).uid;
+    (*n).gid = (*src).gid;
     (*n).parent = parent;
     /* Copy only the live bytes, not the whole spare capacity. */
     let bytes = (*src).size as usize;

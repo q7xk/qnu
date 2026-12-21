@@ -47,7 +47,7 @@ static void fd_release(proc_t *p, int fd) {
     p->fds[fd].off = 0;
 }
 
-static int fd_alloc_file(proc_t *p, vfs_node_t *n) {
+static int fd_alloc_file(proc_t *p, vfs_node_t *n, int open_flags) {
     for (int i = 3; i < MAX_FD; i++) {
         if (!p->fds[i].used) {
             p->fds[i].used = true;
@@ -55,11 +55,27 @@ static int fd_alloc_file(proc_t *p, vfs_node_t *n) {
             p->fds[i].node = n;
             p->fds[i].off = 0;
             p->fds[i].pipe = NULL;
+            p->fds[i].open_flags = open_flags & 3;
             vfs_node_get(n);
             return i;
         }
     }
     return -1;
+}
+
+/* Permission check for open(): accmode 0=RDONLY 1=WRONLY 2=RDWR.
+ * Root bypasses; otherwise owner/group/other class by uid/gid match.
+ * Returns 0 or -13 (EACCES). */
+static int inode_permission(proc_t *cur, vfs_node_t *node, int accmode) {
+    if (!cur || cur->uid == 0) return 0;
+    u32 mode = node->mode ? node->mode : 0100644;
+    u32 bits;
+    if (cur->uid == node->uid) bits = (mode >> 6) & 7;
+    else if (cur->gid == node->gid) bits = (mode >> 3) & 7;
+    else bits = mode & 7;
+    if ((accmode == 0 || accmode == 2) && !(bits & 4)) return -13;
+    if ((accmode == 1 || accmode == 2) && !(bits & 2)) return -13;
+    return 0;
 }
 
 static int fd_alloc_pipe(proc_t *p, pipe_t *pipe, int type) {
@@ -70,6 +86,7 @@ static int fd_alloc_pipe(proc_t *p, pipe_t *pipe, int type) {
             p->fds[i].node = NULL;
             p->fds[i].off = 0;
             p->fds[i].pipe = pipe;
+            p->fds[i].open_flags = (type == QNU_FD_PIPE_W) ? 1 : 0;
             return i;
         }
     }
@@ -121,11 +138,12 @@ static void fill_stat(vfs_node_t *nd, qnu_stat_t *st, proc_t *cur) {
     st->dev = 1;
     st->ino = (u64)(uptr)nd;
     st->nlink = 1;
-    u32 mode = (nd->type == VFS_DIR) ? QNU_S_IFDIR :
-               (nd->flags & VFS_DEV) ? QNU_S_IFCHR : QNU_S_IFREG;
-    st->mode = mode | 0777;
-    st->uid = cur ? cur->uid : 0;
-    st->gid = cur ? cur->gid : 0;
+    u32 type_bits = (nd->type == VFS_DIR) ? QNU_S_IFDIR :
+                    (nd->flags & VFS_DEV) ? QNU_S_IFCHR : QNU_S_IFREG;
+    st->mode = type_bits | (nd->mode ? (nd->mode & 07777) : 0777);
+    st->uid = nd->uid;
+    st->gid = nd->gid;
+    (void)cur;
     st->size = (i64)nd->size;
     st->blksize = 512;
     st->blocks = (i64)((nd->size + 511) / 512);
@@ -222,6 +240,8 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             u64 fd = a1; char *buf = (char *)a2; u64 len = a3;
             if (len > 0 && !user_range_write_ok(buf, len)) return -14;
             if (fd >= MAX_FD || !cur->fds[fd].used) return -1;
+            if (cur->fds[fd].type == QNU_FD_FILE && cur->fds[fd].open_flags == 1)
+                return -9; /* EBADF: fd opened write-only */
             if (cur->fds[fd].type == QNU_FD_FILE) {
                 vfs_node_t *node = cur->fds[fd].node;
                 if (node && (node->flags & VFS_DEV) && is_dev(node, "null")) return 0;
@@ -249,11 +269,9 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
         case 1: { /* write */
             u64 fd = a1; const char *buf = (const char *)a2; u64 len = a3;
             if (len > 0 && !user_range_ok(buf, len)) return -14;
-            if (fd == 1 || fd == 2) {
-                for (u64 i = 0; i < len; i++) { char c[2] = {buf[i], 0}; log_write(c); }
-                return (i64)len;
-            }
             if (fd >= MAX_FD || !cur->fds[fd].used) return -1;
+            if (cur->fds[fd].type == QNU_FD_FILE && cur->fds[fd].open_flags == 0)
+                return -9; /* EBADF: fd opened read-only */
             if (cur->fds[fd].type == QNU_FD_FILE) {
                 vfs_node_t *node = cur->fds[fd].node;
                 if (node && (node->flags & VFS_DEV) &&
@@ -283,11 +301,17 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
             int pr = user_path(cur, a1, path, sizeof(path));
             if (pr) return pr;
             vfs_node_t *node = vfs_lookup(path);
-            if (!node && (a2 & 64)) node = vfs_create(path, VFS_FILE);
+            bool created = false;
+            if (!node && (a2 & 64)) {
+                node = vfs_create(path, VFS_FILE);
+                created = node != NULL;
+            }
             if (!node) return -1;
-            /* Device nodes are privileged: only uid 0 may open them. */
-            if ((node->flags & VFS_DEV) && (!cur || cur->uid != 0)) return -13;
-            return fd_alloc_file(cur, node);
+            if (created && cur) { node->uid = cur->uid; node->gid = cur->gid; }
+            int accmode = (int)(a2 & 3);
+            int prm = inode_permission(cur, node, accmode);
+            if (prm) return prm;
+            return fd_alloc_file(cur, node, accmode);
         }
 
         case 3: { /* close */
@@ -517,7 +541,26 @@ i64 syscall_dispatch(u64 n, u64 a1, u64 a2, u64 a3, u64 a4, u64 a5) {
         }
         case 102: return cur ? cur->uid : 0;
         case 104: return cur ? cur->gid : 0;
-        case 105: if (cur) cur->uid = (u32)a1; return 0;
+        case 90: { /* chmod */
+            char path[256];
+            int pr = user_path(cur, a1, path, sizeof(path));
+            if (pr) return pr;
+            vfs_node_t *node = vfs_lookup(path);
+            if (!node) return -2;
+            if (!cur || (cur->uid != 0 && cur->uid != node->uid)) return -1; /* EPERM */
+            node->mode = (node->mode & 0170000) | ((u32)a2 & 07777);
+            return 0;
+        }
+        case 105: /* setuid: only root may change uid (to any), others only keep theirs */
+            if (!cur) return -1;
+            if (cur->uid != 0 && (u32)a1 != cur->uid) return -1;
+            cur->uid = (u32)a1;
+            return 0;
+        case 106: /* setgid */
+            if (!cur) return -1;
+            if (cur->uid != 0 && (u32)a1 != cur->gid) return -1;
+            cur->gid = (u32)a1;
+            return 0;
         case 107: return cur ? cur->uid : 0;
         case 108: return cur ? cur->gid : 0;
         case 110: return cur ? cur->ppid : 0;

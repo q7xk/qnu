@@ -30,6 +30,7 @@ typedef struct {
     bool used;
     int type;
     void *pipe;
+    int open_flags; /* access mode: 0 RDONLY, 1 WRONLY, 2 RDWR */
 } proc_fd_t;
 
 typedef struct proc {

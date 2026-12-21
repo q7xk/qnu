@@ -22,6 +22,7 @@ BLOBS = [
     ("testsig", "testsig.elf"),
     ("testabi", "testabi.elf"),
     ("testexec", "testexec.elf"),
+    ("testperm", "testperm.elf"),
     ("utils", "utils.elf"),
 ]
 
@@ -32,7 +33,7 @@ UTILS = [
     "rmdir", "touch", "head", "tail", "wc", "grep", "find", "du",
     "stat", "hostname", "whoami", "id", "env", "printenv", "date",
     "sleep", "true", "false", "test", "kill", "hexdump", "dd", "sort",
-    "uniq", "cut", "tr", "basename", "dirname", "seq", "yes", "diff",
+    "uniq", "cut", "tr", "basename", "dirname", "seq", "yes", "diff", "chmod",
     "utils",
 ]
 
