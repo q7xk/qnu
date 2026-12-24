@@ -99,14 +99,17 @@ endif
 CFLAGS := -std=c11 -ffreestanding -fno-stack-protector -fno-pic -Wall -Wextra -O2 \
   -Ikernel/include -Ikernel/drivers $(CFLAGS_ARCH) -DQNU_ARCH_$(shell echo $(ARCH) | tr a-z A-Z)
 
-# Common C sources, exclude other arch dirs
+# Common C and Zig sources, exclude other arch dirs
 ifeq ($(ARCH),x86_64)
   COMMON_C_SRCS := $(shell find kernel/core kernel/mm kernel/sched kernel/drivers kernel/hal -name '*.c')
+  COMMON_ZIG_SRCS := $(shell find kernel/core kernel/mm -name '*.zig')
   C_SRCS := $(COMMON_C_SRCS) $(ARCH_C_SRCS)
 else
+  COMMON_ZIG_SRCS :=
   C_SRCS := $(ARCH_C_SRCS)
 endif
 C_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SRCS))
+COMMON_ZIG_OBJS := $(patsubst %.zig,$(BUILD_DIR)/%.o,$(COMMON_ZIG_SRCS))
 ASM_OBJS := $(patsubst %.zig,$(BUILD_DIR)/%.o,$(ASM_SRCS))
 S_OBJS := $(patsubst %.zig,$(BUILD_DIR)/%.o,$(S_SRCS))
 RUST_LIB := $(BUILD_DIR)/rust/libqnu_rust.a
@@ -117,7 +120,7 @@ ZIG_OBJ := $(BUILD_DIR)/zig/init.o
 all: $(KERNEL)
 
 dirs:
-	@mkdir -p $(dir $(C_OBJS) $(ASM_OBJS) $(S_OBJS)) $(BUILD_DIR)/rust $(BUILD_DIR)/zig $(BUILD_DIR)/iso/boot/limine $(BUILD_DIR)/iso/EFI/BOOT
+	@mkdir -p $(dir $(C_OBJS) $(COMMON_ZIG_OBJS) $(ASM_OBJS) $(S_OBJS)) $(BUILD_DIR)/rust $(BUILD_DIR)/zig $(BUILD_DIR)/iso/boot/limine $(BUILD_DIR)/iso/EFI/BOOT
 
 $(BUILD_DIR)/%.o: %.c | dirs
 	@mkdir -p $(dir $@)
@@ -146,8 +149,8 @@ $(ZIG_OBJ): kernel/zig/src/init.zig | dirs
 		$(CC) $(CFLAGS) -c $(BUILD_DIR)/zig/stub.c -o $@; \
 	fi
 
-$(KERNEL): $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(RUST_LIB) $(ZIG_OBJ) | dirs
-	$(LD) $(LDFLAGS) $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(ZIG_OBJ) $(RUST_LIB) -o $@
+$(KERNEL): $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(COMMON_ZIG_OBJS) $(RUST_LIB) $(ZIG_OBJ) | dirs
+	$(LD) $(LDFLAGS) $(ASM_OBJS) $(S_OBJS) $(C_OBJS) $(COMMON_ZIG_OBJS) $(ZIG_OBJ) $(RUST_LIB) -o $@
 	@echo "Built $(KERNEL) ($(ARCH))"
 
 $(IMG): $(KERNEL)
