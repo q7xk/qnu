@@ -84,6 +84,8 @@ extern fn procfs_init() callconv(.c) void;
 extern fn devfs_init() callconv(.c) void;
 extern fn hpet_init() callconv(.c) void;
 extern fn ipc_init() callconv(.c) void;
+extern fn bus_init() callconv(.c) void;
+extern fn posix_init() callconv(.c) void;
 
 extern fn sched_init() callconv(.c) void;
 extern fn sched_create_kernel_thread(
@@ -136,6 +138,7 @@ pub export fn kmain() callconv(.c) noreturn {
     acpi_init();
     lapic_init();
     ioapic_init();
+    bus_init();
     pci_init();
     smp_init();
     modules_init();
@@ -168,6 +171,7 @@ pub export fn kmain() callconv(.c) noreturn {
     procfs_init();
 
     proc_init();
+    posix_init();
     syscall_init();
 
     interrupts_init();
