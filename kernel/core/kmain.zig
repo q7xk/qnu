@@ -81,6 +81,11 @@ extern fn dmesg_init() callconv(.c) void;
 extern fn rtc_init() callconv(.c) void;
 extern fn random_init() callconv(.c) void;
 extern fn procfs_init() callconv(.c) void;
+extern fn devfs_init() callconv(.c) void;
+extern fn hpet_init() callconv(.c) void;
+extern fn ipc_init() callconv(.c) void;
+extern fn bus_init() callconv(.c) void;
+extern fn posix_init() callconv(.c) void;
 
 extern fn sched_init() callconv(.c) void;
 extern fn sched_create_kernel_thread(
@@ -133,6 +138,7 @@ pub export fn kmain() callconv(.c) noreturn {
     acpi_init();
     lapic_init();
     ioapic_init();
+    bus_init();
     pci_init();
     smp_init();
     modules_init();
@@ -156,16 +162,16 @@ pub export fn kmain() callconv(.c) noreturn {
 
     userland_install();
 
-    _ = vfs_mkdir("/dev");
-    if (vfs_create("/dev/null", VFS_FILE)) |n| n.flags |= VFS_DEV;
-    if (vfs_create("/dev/zero", VFS_FILE)) |n| n.flags |= VFS_DEV;
-    if (vfs_create("/dev/console", VFS_FILE)) |n| n.flags |= VFS_DEV;
+    devfs_init();
     dmesg_init();
     rtc_init();
+    hpet_init();
     random_init();
+    ipc_init();
     procfs_init();
 
     proc_init();
+    posix_init();
     syscall_init();
 
     interrupts_init();
