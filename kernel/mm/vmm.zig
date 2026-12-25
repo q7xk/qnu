@@ -1,3 +1,4 @@
+// kernel/mm/vmm.zig: x86_64 virtual memory paging in Zig (vmm_pte_flags, vmm_range_ok, vmm_find_free).
 const PAGE_SIZE: u64 = 4096;
 const PTE_PRESENT: u64 = 1 << 0;
 const PTE_WRITE: u64 = 1 << 1;
