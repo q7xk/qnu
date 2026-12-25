@@ -1,3 +1,4 @@
+// kernel/rust/src/vfs.rs: virtual filesystem tree in Rust (vfs_init, vfs_root, vfs_node_get).
 use core::convert::TryFrom;
 use core::ffi::c_void;
 use crate::rust_crc32;
