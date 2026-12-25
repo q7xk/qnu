@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/sched.c: defines qnu_aarch64_sched_init, qnu_aarch64_sched_supported, qnu_aarch64_sched_name.
 #include <qnu/types.h>
 /* QNU aarch64 sched scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
