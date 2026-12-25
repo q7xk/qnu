@@ -1,3 +1,4 @@
+// kernel/core/boot.c: boot information and Limine handoff state (boot_init, boot_info_get, boot_memmap).
 #include <limine.h>
 #include <qnu/boot.h>
 #include <qnu/log.h>
