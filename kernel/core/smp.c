@@ -1,3 +1,4 @@
+// kernel/core/smp.c: symmetric multiprocessing startup (icr_wait, smp_send_ipi, smp_boot_ap).
 #include <qnu/acpi.h>
 #include <qnu/lapic.h>
 #include <qnu/log.h>
