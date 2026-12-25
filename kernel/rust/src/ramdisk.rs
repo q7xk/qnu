@@ -1,3 +1,4 @@
+// kernel/rust/src/ramdisk.rs: defines rd_read, rd_write, ramdisk_init.
 use core::ffi::c_void;
 use crate::blk::BlkDev;
 
