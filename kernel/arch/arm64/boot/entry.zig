@@ -1,3 +1,4 @@
+// kernel/arch/arm64/boot/entry.zig: QNU entry source module.
 extern fn kmain() noreturn;
 
 var stack: [65536]u8 align(16) linksection(".bss") = undefined;
