@@ -1,3 +1,4 @@
+// kernel/rust/src/uaccess.rs: defines qnu_user_range_ok.
 extern "C" {
     fn vmm_current_cr3() -> u64;
     fn vmm_range_ok(cr3: u64, addr: u64, len: u64, need: u64) -> bool;
