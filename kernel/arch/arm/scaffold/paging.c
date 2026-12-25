@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/paging.c: QNU paging source module.
 #include <qnu/types.h>
 /* QNU arm paging scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
