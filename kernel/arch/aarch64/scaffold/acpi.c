@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/acpi.c: defines qnu_aarch64_acpi_init, qnu_aarch64_acpi_supported, qnu_aarch64_acpi_name.
 #include <qnu/types.h>
 /* QNU aarch64 acpi scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
