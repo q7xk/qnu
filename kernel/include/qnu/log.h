@@ -1,3 +1,4 @@
+// kernel/include/qnu/log.h: defines log_init, log_putc, log_write.
 #ifndef QNU_LOG_H
 #define QNU_LOG_H
 
