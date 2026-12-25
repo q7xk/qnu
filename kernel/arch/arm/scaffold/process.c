@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/process.c: QNU process source module.
 #include <qnu/types.h>
 /* QNU arm process scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
