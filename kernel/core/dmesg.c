@@ -1,3 +1,4 @@
+// kernel/core/dmesg.c: kernel ring buffer for log messages (dmesg_init, dmesg_putc, dmesg_write).
 #include <qnu/dmesg.h>
 #include <qnu/spinlock.h>
 #include <qnu/log.h>
