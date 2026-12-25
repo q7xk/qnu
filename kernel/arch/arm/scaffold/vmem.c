@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/vmem.c: QNU vmem source module.
 #include <qnu/types.h>
 /* QNU arm vmem scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
