@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/minimal.c: defines log_init, log_write, log_printf.
 #include <qnu/log.h>
 #include <qnu/boot.h>
 #include <qnu/types.h>
