@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/context.c: QNU context source module.
 #include <qnu/types.h>
 /* QNU arm context scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
