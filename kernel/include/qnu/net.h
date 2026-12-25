@@ -1,3 +1,4 @@
+// kernel/include/qnu/net.h: defines net_register_dev, net_rx_frame, net_ipv4_send.
 #ifndef QNU_NET_H
 #define QNU_NET_H
 
