@@ -1,3 +1,4 @@
+// kernel/rust/src/part.rs: defines part_scan_mbr, part_scan_gpt.
 use core::ffi::c_void;
 
 #[repr(C)]
