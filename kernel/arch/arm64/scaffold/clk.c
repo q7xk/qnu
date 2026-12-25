@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/clk.c: QNU clk source module.
 #include <qnu/types.h>
 /* QNU arm64 clk scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
