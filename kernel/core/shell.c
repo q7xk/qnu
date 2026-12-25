@@ -1,3 +1,4 @@
+// kernel/core/shell.c: built-in kernel shell commands (streq, starts, scp).
 #include <qnu/shell.h>
 #include <qnu/log.h>
 #include <qnu/mm.h>
