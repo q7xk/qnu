@@ -1,3 +1,4 @@
+// kernel/include/qnu/proc.h: defines proc_init, proc_kernel, proc_current.
 #ifndef QNU_PROC_H
 #define QNU_PROC_H
 
