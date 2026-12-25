@@ -1,3 +1,4 @@
+// kernel/drivers/virtio_net.c: defines virtio_net_send, virtio_net_poll, virtio_net_init.
 #include <qnu/net.h>
 #include <qnu/pci.h>
 #include <qnu/mm.h>
