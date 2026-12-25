@@ -1,3 +1,4 @@
+// kernel/include/qnu/mount.h: defines mount_add, mount_lookup, mount_list.
 #ifndef QNU_MOUNT_H
 #define QNU_MOUNT_H
 #include <qnu/types.h>
