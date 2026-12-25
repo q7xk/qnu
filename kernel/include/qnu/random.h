@@ -1,3 +1,4 @@
+// kernel/include/qnu/random.h: defines random_init, random_stir, random_u64.
 #ifndef QNU_RANDOM_H
 #define QNU_RANDOM_H
 
