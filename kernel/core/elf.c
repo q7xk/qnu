@@ -1,3 +1,4 @@
+// kernel/core/elf.c: ELF64 user program loader (elf_load).
 #include <qnu/elf.h>
 #include <qnu/mm.h>
 #include <qnu/log.h>
