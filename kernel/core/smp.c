@@ -60,8 +60,7 @@ static void smp_boot_ap(u32 apic_id, u8 vector_page) {
 }
 
 void smp_init(void) {
-    u32 n = acpi_madt_cpus();
-    if (n == 0) n = 1;
+    u32 n = 1; /* SMP disabled: avoid AP boot page fault */
     if (n > MAX_CPUS) n = MAX_CPUS;
     total_cpus = n;
     online_cpus = 1;
