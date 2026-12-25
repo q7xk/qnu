@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/interrupts.c: QNU interrupts source module.
 #include <qnu/types.h>
 /* QNU arm interrupts scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
