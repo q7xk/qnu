@@ -1,3 +1,4 @@
+// kernel/include/qnu/sched.h: defines sched_init, sched_start, sched_tick.
 #ifndef QNU_SCHED_H
 #define QNU_SCHED_H
 
