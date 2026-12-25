@@ -1,3 +1,4 @@
+// kernel/mm/heap.zig: kernel heap free-list allocator in Zig (heap_init, kmalloc, kfree).
 const HEAP_START: u64 = 0xFFFF900000000000;
 const PAGE_SIZE: usize = 4096;
 
