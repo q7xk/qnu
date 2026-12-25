@@ -1,3 +1,4 @@
+// kernel/include/qnu/blk.h: defines blk_register, blk_get, blk_read.
 #ifndef QNU_BLK_H
 #define QNU_BLK_H
 #include <qnu/types.h>
