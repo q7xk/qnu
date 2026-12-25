@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/acpi.c: QNU acpi source module.
 #include <qnu/types.h>
 /* QNU riscv acpi scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
