@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/smp.c: defines qnu_aarch64_smp_init, qnu_aarch64_smp_supported, qnu_aarch64_smp_name.
 #include <qnu/types.h>
 /* QNU aarch64 smp scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
