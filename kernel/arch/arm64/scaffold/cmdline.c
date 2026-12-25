@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/cmdline.c: QNU cmdline source module.
 #include <qnu/types.h>
 /* QNU arm64 cmdline scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
