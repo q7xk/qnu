@@ -1,3 +1,4 @@
+// kernel/core/rtc.c: real-time clock access (cmos_read, cmos_updating, bcd_to_bin).
 #include <qnu/rtc.h>
 #include <qnu/io.h>
 #include <qnu/log.h>
