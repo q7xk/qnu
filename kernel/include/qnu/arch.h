@@ -1,3 +1,4 @@
+// kernel/include/qnu/arch.h: defines arch_cpu_init, gdt_init, idt_init.
 #ifndef QNU_ARCH_H
 #define QNU_ARCH_H
 #include <qnu/types.h>
