@@ -1,3 +1,4 @@
+// kernel/include/qnu/frame.h: defines task_frame_init.
 #ifndef QNU_FRAME_H
 #define QNU_FRAME_H
 
