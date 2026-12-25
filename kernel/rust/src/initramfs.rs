@@ -1,3 +1,4 @@
+// kernel/rust/src/initramfs.rs: defines initramfs_load.
 use core::ffi::c_void;
 use crate::vfs::{vfs_create, vfs_mkdir, vfs_write, VfsNode, VFS_FILE};
 
