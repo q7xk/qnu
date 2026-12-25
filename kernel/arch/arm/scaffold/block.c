@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/block.c: QNU block source module.
 #include <qnu/types.h>
 /* QNU arm block scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
