@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/console.c: QNU console source module.
 #include <qnu/types.h>
 /* QNU arm console scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
