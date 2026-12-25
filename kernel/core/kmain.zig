@@ -1,3 +1,4 @@
+// kernel/core/kmain.zig: Zig kernel entry point and init sequence (kmain).
 const VFS_FILE: u32 = 1;
 const VFS_DIR: u32 = 2;
 const VFS_DEV: u32 = 16;
