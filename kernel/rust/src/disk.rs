@@ -1,3 +1,4 @@
+// kernel/rust/src/disk.rs: defines disk_init.
 extern "C" {
     fn log_printf(fmt: *const u8, ...);
     fn pci_storage_dump();
