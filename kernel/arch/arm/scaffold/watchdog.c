@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/watchdog.c: QNU watchdog source module.
 #include <qnu/types.h>
 /* QNU arm watchdog scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
