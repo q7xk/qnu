@@ -1,3 +1,4 @@
+// kernel/include/qnu/io.h: defines outb, inb, io_wait.
 #ifndef QNU_IO_H
 #define QNU_IO_H
 #include <qnu/types.h>
