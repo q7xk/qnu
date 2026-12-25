@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/serial.c: QNU serial source module.
 #include <qnu/types.h>
 /* QNU arm64 serial scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
