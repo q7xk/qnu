@@ -1,3 +1,4 @@
+// kernel/include/qnu/rtc.h: defines rtc_init, rtc_read_time, rtc_unix_epoch.
 #ifndef QNU_RTC_H
 #define QNU_RTC_H
 
