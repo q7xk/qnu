@@ -1,3 +1,4 @@
+// kernel/rust/src/blk_cache.rs: block device cache layer (blk_cache_read, blk_cache_flush).
 use core::ffi::c_void;
 
 const CACHE_N: usize = 32;
