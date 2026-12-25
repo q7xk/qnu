@@ -1,3 +1,4 @@
+// kernel/include/qnu/types.h: QNU types source module.
 #ifndef QNU_TYPES_H
 #define QNU_TYPES_H
 
