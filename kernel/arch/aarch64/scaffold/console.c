@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/console.c: defines qnu_aarch64_console_init, qnu_aarch64_console_supported, qnu_aarch64_console_name.
 #include <qnu/types.h>
 /* QNU aarch64 console scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
