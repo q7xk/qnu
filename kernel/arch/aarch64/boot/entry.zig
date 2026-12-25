@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/boot/entry.zig: defines kmain.
 extern fn kmain() noreturn;
 
 var stack: [65536]u8 align(16) linksection(".bss") = undefined;
