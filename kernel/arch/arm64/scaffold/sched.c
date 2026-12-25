@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/sched.c: QNU sched source module.
 #include <qnu/types.h>
 /* QNU arm64 sched scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
