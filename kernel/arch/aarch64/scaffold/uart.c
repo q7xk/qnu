@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/uart.c: defines qnu_aarch64_uart_init, qnu_aarch64_uart_supported, qnu_aarch64_uart_name.
 #include <qnu/types.h>
 /* QNU aarch64 uart scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
