@@ -1,3 +1,4 @@
+// kernel/drivers/ehci.c: defines ehci_ctrl, ehci_intr, ehci_init.
 #include <qnu/usb.h>
 #include <qnu/pci.h>
 #include <qnu/mm.h>
