@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/input.c: defines qnu_aarch64_input_init, qnu_aarch64_input_supported, qnu_aarch64_input_name.
 #include <qnu/types.h>
 /* QNU aarch64 input scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
