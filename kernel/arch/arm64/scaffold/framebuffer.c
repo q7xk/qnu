@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/framebuffer.c: QNU framebuffer source module.
 #include <qnu/types.h>
 /* QNU arm64 framebuffer scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
