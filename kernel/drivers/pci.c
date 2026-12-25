@@ -1,3 +1,4 @@
+// kernel/drivers/pci.c: defines pci_read, check_func, pci_init.
 #include <qnu/pci.h>
 #include <qnu/io.h>
 #include <qnu/log.h>
