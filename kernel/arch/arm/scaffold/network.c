@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/network.c: QNU network source module.
 #include <qnu/types.h>
 /* QNU arm network scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
