@@ -1,3 +1,4 @@
+// kernel/core/tty.c: terminal line discipline state (tty_init, tty_get, tty_push_in).
 #include <qnu/tty.h>
 #include <qnu/signal.h>
 #include <qnu/console.h>
