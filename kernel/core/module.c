@@ -1,3 +1,4 @@
+// kernel/core/module.c: kernel module registry (module_register, modules_init).
 #include <qnu/log.h>
 #include <qnu/types.h>
 typedef struct { const char *name; const char *desc; int (*init)(void); } kmod_t;
