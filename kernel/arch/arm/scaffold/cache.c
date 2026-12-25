@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/cache.c: QNU cache source module.
 #include <qnu/types.h>
 /* QNU arm cache scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
