@@ -1,3 +1,4 @@
+// user/lib/libc.zig: minimal userland libc in Zig (strlen, strcmp, strncmp).
 fn sys_write(fd: usize, buf: [*]const u8, len: usize) usize {
     return asm volatile ("syscall"
         : [ret] "={rax}" (-> usize),
