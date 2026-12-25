@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/boot.c: QNU boot source module.
 #include <qnu/types.h>
 /* QNU riscv boot scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
