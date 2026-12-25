@@ -1,3 +1,4 @@
+// kernel/core/selftest.c: in-kernel self-test harness (test_spinlock, test_pmm_basic, test_heap_basic).
 #include <qnu/selftest.h>
 #include <qnu/spinlock.h>
 #include <qnu/mm.h>
