@@ -1,3 +1,4 @@
+// user/bin/cat.c: defines main.
 #include "../lib/syscall.h"
 int main(int argc,char**argv){
     (void)argc;(void)argv;
