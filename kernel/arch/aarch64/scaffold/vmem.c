@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/vmem.c: defines qnu_aarch64_vmem_init, qnu_aarch64_vmem_supported, qnu_aarch64_vmem_name.
 #include <qnu/types.h>
 /* QNU aarch64 vmem scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
