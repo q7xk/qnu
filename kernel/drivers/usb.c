@@ -1,3 +1,4 @@
+// kernel/drivers/usb.c: defines usb_register_hc, usb_attach_device, usb_init.
 #include <qnu/usb.h>
 #include <qnu/log.h>
 #include <qnu/pci.h>
