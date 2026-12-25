@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/block.c: QNU block source module.
 #include <qnu/types.h>
 /* QNU riscv block scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
