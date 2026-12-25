@@ -1,3 +1,4 @@
+// kernel/include/qnu/boot_internal.h: defines boot_memmap, boot_rsdp.
 #ifndef QNU_BOOT_INTERNAL_H
 #define QNU_BOOT_INTERNAL_H
 #include <limine.h>
