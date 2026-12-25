@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/clk.c: QNU clk source module.
 #include <qnu/types.h>
 /* QNU riscv clk scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
