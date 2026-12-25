@@ -1,3 +1,4 @@
+// kernel/include/qnu/dmesg.h: defines dmesg_init, dmesg_putc, dmesg_write.
 #ifndef QNU_DMESG_H
 #define QNU_DMESG_H
 
