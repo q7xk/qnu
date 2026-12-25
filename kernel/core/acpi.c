@@ -1,3 +1,4 @@
+// kernel/core/acpi.c: ACPI table discovery and parsing (checksum_ok, parse_madt, acpi_init).
 #include <qnu/acpi.h>
 #include <qnu/boot.h>
 #include <qnu/boot_internal.h>
