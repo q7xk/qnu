@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/usb.c: QNU usb source module.
 #include <qnu/types.h>
 /* QNU arm64 usb scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
