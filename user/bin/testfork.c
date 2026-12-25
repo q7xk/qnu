@@ -1,3 +1,4 @@
+// user/bin/testfork.c: defines putn, main.
 #include "../lib/syscall.h"
 
 #define W(s) write(1, (s), sizeof(s) - 1)
