@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/reset.c: QNU reset source module.
 #include <qnu/types.h>
 /* QNU arm64 reset scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
