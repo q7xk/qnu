@@ -1,3 +1,4 @@
+// kernel/include/qnu/uaccess.h: defines qnu_stac, user_range_write_ok, user_range_exec_ok.
 #ifndef QNU_UACCESS_H
 #define QNU_UACCESS_H
 #include <qnu/types.h>
