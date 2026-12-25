@@ -1,3 +1,4 @@
+// user/lib/syscall.h: defines sys0, sys1, sys2.
 #ifndef QNU_USER_SYSCALL_H
 #define QNU_USER_SYSCALL_H
 typedef unsigned long u64; typedef long i64;
