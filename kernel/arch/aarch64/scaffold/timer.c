@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/timer.c: defines qnu_aarch64_timer_init, qnu_aarch64_timer_supported, qnu_aarch64_timer_name.
 #include <qnu/types.h>
 /* QNU aarch64 timer scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
