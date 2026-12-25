@@ -11,6 +11,8 @@ pub mod mount;
 pub mod nvme;
 pub mod part;
 pub mod ramdisk;
+pub mod random;
+pub mod uaccess;
 pub mod vfs;
 pub mod virtio_blk;
 pub mod qnufs;
