@@ -1,3 +1,4 @@
+// kernel/drivers/keyboard.c: defines keyboard_irq, keyboard_init.
 #include <qnu/io.h>
 #include <qnu/log.h>
 #include <qnu/types.h>
