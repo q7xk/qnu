@@ -1,3 +1,4 @@
+// kernel/include/qnu/ioapic.h: defines ioapic_init, ioapic_set_irq, ioapic_active.
 #ifndef QNU_IOAPIC_H
 #define QNU_IOAPIC_H
 #include <qnu/types.h>
