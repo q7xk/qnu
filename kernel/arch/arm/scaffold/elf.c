@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/elf.c: QNU elf source module.
 #include <qnu/types.h>
 /* QNU arm elf scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
