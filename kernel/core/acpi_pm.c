@@ -1,3 +1,4 @@
+// kernel/core/acpi_pm.c: ACPI power management actions (acpi_pm_init, acpi_sleep, acpi_shutdown).
 #include <qnu/acpi.h>
 #include <qnu/io.h>
 #include <qnu/log.h>
