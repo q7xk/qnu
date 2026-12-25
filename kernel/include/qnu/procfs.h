@@ -1,3 +1,4 @@
+// kernel/include/qnu/procfs.h: defines procfs_init, procfs_refresh.
 #ifndef QNU_PROCFS_H
 #define QNU_PROCFS_H
 
