@@ -1,3 +1,4 @@
+// kernel/include/qnu/gfx.h: defines gfx_init, gfx_get_fb, gfx_put_pixel.
 #ifndef QNU_GFX_H
 #define QNU_GFX_H
 
