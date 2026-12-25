@@ -1,3 +1,4 @@
+// kernel/include/qnu/signal.h: defines signal_send, signal_kill_pgid, signal_procmask.
 #ifndef QNU_SIGNAL_H
 #define QNU_SIGNAL_H
 
