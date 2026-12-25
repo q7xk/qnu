@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/exceptions.c: QNU exceptions source module.
 #include <qnu/types.h>
 /* QNU arm64 exceptions scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
