@@ -1,3 +1,4 @@
+// kernel/include/qnu/hal.h: defines hal_init, hal_cpu_halt, hal_irq_enable.
 #ifndef QNU_HAL_H
 #define QNU_HAL_H
 #include <qnu/types.h>
