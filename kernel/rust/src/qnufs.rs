@@ -1,3 +1,4 @@
+// kernel/rust/src/qnufs.rs: QNUFS CoW extent/checksum/txg engine (qnufs_init, qnufs_super, qnufs_txg_begin).
 //! QNUFS - clean-room CoW filesystem engine for QNU.
 //!
 //! Design inspirations (concept-level only, no source copied):
