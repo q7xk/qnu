@@ -1,3 +1,4 @@
+// kernel/drivers/console.c: defines draw_char, console_clear, scroll.
 #include <qnu/console.h>
 
 static u32 *fb;
