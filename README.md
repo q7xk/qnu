@@ -1,4 +1,4 @@
-# QNU 0.1
+# QNU 0.2-christmas
 
 **Independent kernel. Built from the ground up.**
 
