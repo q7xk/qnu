@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/dma.c: QNU dma source module.
 #include <qnu/types.h>
 /* QNU riscv dma scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
