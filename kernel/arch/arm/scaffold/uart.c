@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/uart.c: QNU uart source module.
 #include <qnu/types.h>
 /* QNU arm uart scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
