@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/spi.c: QNU spi source module.
 #include <qnu/types.h>
 /* QNU arm64 spi scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
