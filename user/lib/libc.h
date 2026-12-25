@@ -1,3 +1,4 @@
+// user/lib/libc.h: defines strlen, puts, strncmp.
 #ifndef QNU_LIBC_H
 #define QNU_LIBC_H
 #include "syscall.h"
