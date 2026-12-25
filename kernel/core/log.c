@@ -1,3 +1,4 @@
+// kernel/core/log.c: kernel logging output (serial and console) (putc_both, write_both, print_uint).
 #include <qnu/log.h>
 #include <qnu/serial.h>
 #include <qnu/console.h>
