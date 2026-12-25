@@ -1,3 +1,4 @@
+// user/bin/testsig.c: defines handler, main.
 #include "../lib/syscall.h"
 
 #define W(s) write(1, (s), sizeof(s) - 1)
