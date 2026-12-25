@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/power.c: QNU power source module.
 #include <qnu/types.h>
 /* QNU arm power scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
