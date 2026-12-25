@@ -1,3 +1,4 @@
+// kernel/rust/src/random.rs: defines random_stir, random_u64, random_bytes.
 use core::sync::atomic::{AtomicU32, Ordering};
 
 extern "C" {
