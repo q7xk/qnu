@@ -1,3 +1,4 @@
+// kernel/include/qnu/boot.h: defines boot_info_get.
 #ifndef QNU_BOOT_H
 #define QNU_BOOT_H
 
