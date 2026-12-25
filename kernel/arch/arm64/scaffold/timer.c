@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/timer.c: QNU timer source module.
 #include <qnu/types.h>
 /* QNU arm64 timer scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
