@@ -1,3 +1,4 @@
+// user/lib/start.zig: userland ELF entry startup in Zig (main, sys_exit).
 extern fn main(argc: c_int, argv: [*]?[*:0]u8) c_int;
 
 fn sys_exit(code: usize) noreturn {
