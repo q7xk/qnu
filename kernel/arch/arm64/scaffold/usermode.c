@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/usermode.c: QNU usermode source module.
 #include <qnu/types.h>
 /* QNU arm64 usermode scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
