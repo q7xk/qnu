@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/mmu.c: QNU mmu source module.
 #include <qnu/types.h>
 /* QNU arm mmu scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
