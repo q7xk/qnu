@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/slab.c: QNU slab source module.
 #include <qnu/types.h>
 /* QNU arm slab scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
