@@ -1,3 +1,4 @@
+// kernel/rust/src/virtio_blk.rs: virtio-blk disk driver (vb_read, vb_write, virtio_blk_init).
 use core::ffi::c_void;
 use core::sync::atomic::{compiler_fence, Ordering};
 use crate::blk::BlkDev;
