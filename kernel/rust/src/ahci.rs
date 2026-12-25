@@ -1,3 +1,4 @@
+// kernel/rust/src/ahci.rs: AHCI SATA controller driver (ahci_read, ahci_write, ahci_init).
 use core::ffi::c_void;
 use crate::blk::BlkDev;
 
