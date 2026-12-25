@@ -1,3 +1,4 @@
+// kernel/rust/src/nvme.rs: NVMe controller driver (nvme_read, nvme_write, nvme_init).
 use core::ffi::c_void;
 use core::sync::atomic::{compiler_fence, Ordering};
 use crate::blk::BlkDev;
