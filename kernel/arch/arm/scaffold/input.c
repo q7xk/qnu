@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/input.c: QNU input source module.
 #include <qnu/types.h>
 /* QNU arm input scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
