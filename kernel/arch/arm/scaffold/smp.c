@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/smp.c: QNU smp source module.
 #include <qnu/types.h>
 /* QNU arm smp scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
