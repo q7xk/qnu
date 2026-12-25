@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/acpi.c: QNU acpi source module.
 #include <qnu/types.h>
 /* QNU arm64 acpi scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
