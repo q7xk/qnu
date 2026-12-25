@@ -1,3 +1,4 @@
+// kernel/zig/src/qnufs.zig: QNUFS Zig checksum/extent/txg primitives (qnufs_z_crc32, qnufs_z_extent_checksum, qnufs_z_txg_begin).
 const std = @import("std");
 
 pub const BLOCK_SIZE: u32 = 4096;
