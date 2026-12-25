@@ -1,3 +1,4 @@
+// kernel/include/qnu/tty.h: defines tty_init, tty_get, tty_read.
 #ifndef QNU_TTY_H
 #define QNU_TTY_H
 
