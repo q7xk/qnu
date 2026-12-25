@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/tlb.c: QNU tlb source module.
 #include <qnu/types.h>
 /* QNU arm tlb scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
