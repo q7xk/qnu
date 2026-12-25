@@ -1,3 +1,4 @@
+// kernel/include/qnu/panic.h: defines qnu_assert.
 #ifndef QNU_PANIC_H
 #define QNU_PANIC_H
 
