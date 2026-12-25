@@ -1,3 +1,4 @@
+// kernel/drivers/xhci.c: defines xhci_ring_cmd_doorbell, xhci_submit_cmd, xhci_poll_event.
 #include <qnu/usb.h>
 #include <qnu/pci.h>
 #include <qnu/mm.h>
