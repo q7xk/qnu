@@ -1,3 +1,4 @@
+// kernel/include/qnu/usb.h: defines usb_init, usb_register_hc, usb_attach_device.
 #ifndef QNU_USB_H
 #define QNU_USB_H
 
