@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/syscall.c: QNU syscall source module.
 #include <qnu/types.h>
 /* QNU arm syscall scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
