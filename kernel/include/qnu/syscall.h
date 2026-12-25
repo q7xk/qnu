@@ -1,3 +1,4 @@
+// kernel/include/qnu/syscall.h: defines syscall_init, syscall_dispatch, syscall_set_kernel_rsp.
 #ifndef QNU_SYSCALL_H
 #define QNU_SYSCALL_H
 #include <qnu/types.h>
