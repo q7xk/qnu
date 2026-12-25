@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/pci.c: QNU pci source module.
 #include <qnu/types.h>
 /* QNU arm pci scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
