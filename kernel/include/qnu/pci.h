@@ -1,3 +1,4 @@
+// kernel/include/qnu/pci.h: defines pci_init, pci_dump, pci_wireless_dump.
 #ifndef QNU_PCI_H
 #define QNU_PCI_H
 #include <qnu/types.h>
