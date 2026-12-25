@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/gpio.c: QNU gpio source module.
 #include <qnu/types.h>
 /* QNU arm gpio scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
