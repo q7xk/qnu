@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/physmem.c: QNU physmem source module.
 #include <qnu/types.h>
 /* QNU arm64 physmem scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
