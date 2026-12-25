@@ -1,3 +1,4 @@
+// kernel/include/qnu/fat32.h: defines fat32_read_file, fat32_fsck, fat32_list_root.
 #ifndef QNU_FAT32_H
 #define QNU_FAT32_H
 #include <qnu/types.h>
