@@ -1,3 +1,4 @@
+// kernel/include/qnu/acpi.h: defines acpi_init, acpi_dump, acpi_find_sdt.
 #ifndef QNU_ACPI_H
 #define QNU_ACPI_H
 #include <qnu/types.h>
