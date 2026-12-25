@@ -1,3 +1,4 @@
+// kernel/include/qnu/console.h: defines console_init, console_putc, console_write.
 #ifndef QNU_CONSOLE_H
 #define QNU_CONSOLE_H
 
