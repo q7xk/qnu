@@ -1,3 +1,4 @@
+// kernel/drivers/usb_hid.c: defines usb_hid_attach, usb_hid_poll.
 #include <qnu/usb.h>
 #include <qnu/log.h>
 
