@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/interrupts.c: defines qnu_aarch64_interrupts_init, qnu_aarch64_interrupts_supported, qnu_aarch64_interrupts_name.
 #include <qnu/types.h>
 /* QNU aarch64 interrupts scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
