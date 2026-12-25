@@ -1,3 +1,4 @@
+// kernel/include/qnu/part.h: defines part_scan_mbr, part_scan_gpt.
 #ifndef QNU_PART_H
 #define QNU_PART_H
 #include <qnu/types.h>
