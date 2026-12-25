@@ -13,6 +13,7 @@ pub mod part;
 pub mod ramdisk;
 pub mod vfs;
 pub mod virtio_blk;
+pub mod qnufs;
 
 use core::panic::PanicInfo;
 

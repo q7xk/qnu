@@ -6,6 +6,7 @@ pub const VFS_FILE: u32 = 1;
 pub const VFS_DIR: u32 = 2;
 pub const VFS_SUBVOL: u32 = 4;
 pub const VFS_COW: u32 = 8;
+pub const VFS_CHECKSUM: u32 = 32; /* QNUFS: checksum-verified data */
 
 #[repr(C)]
 pub struct VfsNode {
@@ -114,7 +115,8 @@ pub unsafe extern "C" fn vfs_init() {
     ROOT.parent = &mut ROOT as *mut VfsNode;
     ROOT.children = core::ptr::null_mut();
     ROOT.next = core::ptr::null_mut();
-    log_ok(b"VFS initialized (btrfs-like ramfs: subvol/cow/checksum)\0".as_ptr());
+    crate::qnufs::qnufs_init();
+    log_ok(b"QNUFS initialized (CoW extents + checksums + txg/snapshots)\0".as_ptr());
 }
 
 #[no_mangle]
@@ -240,10 +242,15 @@ pub unsafe extern "C" fn vfs_create(path: *const u8, node_type: u32) -> *mut Vfs
     if !ex.is_null() {
         return ex;
     }
-    let flags = if node_type == VFS_FILE { VFS_COW } else { 0 };
+    let flags = if node_type == VFS_FILE { VFS_COW | VFS_CHECKSUM } else { 0 };
     let n = new_node(name.as_ptr(), node_type, flags);
     if n.is_null() {
         return core::ptr::null_mut();
+    }
+    if node_type == VFS_FILE {
+        /* QNUFS: start a txg for metadata creation (journaled/atomic intent). */
+        crate::qnufs::qnufs_txg_begin();
+        crate::qnufs::qnufs_txg_commit();
     }
     (*n).parent = dir;
     (*n).next = (*dir).children;
@@ -269,13 +276,23 @@ unsafe fn clone_node(src: *mut VfsNode, parent: *mut VfsNode) -> *mut VfsNode {
     (*n).size = (*src).size;
     (*n).checksum = (*src).checksum;
     (*n).parent = parent;
-    /* Copy only the live bytes, not the whole spare capacity. */
-    let bytes = (*src).size as usize;
-    if !(*src).data.is_null() && bytes > 0 {
-        (*n).data = kmalloc(bytes);
-        if !(*n).data.is_null() {
-            core::ptr::copy_nonoverlapping((*src).data, (*n).data, bytes);
-            (*n).cap = bytes as u32;
+    /* QNUFS snapshot/reflink: share data extent and bump refcount (COW on write). */
+    if !(*src).data.is_null() && (*src).cap > 0 && ((*src).flags & VFS_COW) != 0 {
+        (*n).data = (*src).data;
+        (*n).cap = (*src).cap;
+        (*n).flags |= VFS_COW | VFS_CHECKSUM;
+        // Ensure extent is tracked, then hold an extra ref for the snapshot.
+        crate::qnufs::qnufs_extent_adopt((*n).data, (*n).cap);
+        crate::qnufs::qnufs_extent_hold((*n).data);
+    } else {
+        let bytes = (*src).size as usize;
+        if !(*src).data.is_null() && bytes > 0 {
+            (*n).data = kmalloc(bytes);
+            if !(*n).data.is_null() {
+                core::ptr::copy_nonoverlapping((*src).data, (*n).data, bytes);
+                (*n).cap = bytes as u32;
+                crate::qnufs::qnufs_extent_adopt((*n).data, (*n).cap);
+            }
         }
     }
     let mut prev: *mut VfsNode = core::ptr::null_mut();
@@ -322,6 +339,7 @@ pub unsafe extern "C" fn vfs_snapshot(src: *const u8, dst: *const u8) -> i32 {
     (*n).parent = dir;
     (*n).next = (*dir).children;
     (*dir).children = n;
+    crate::qnufs::qnufs_snapshot_note();
     0
 }
 
@@ -341,6 +359,14 @@ pub unsafe extern "C" fn vfs_read(
     if off + len > (*n).size {
         len = (*n).size - off;
     }
+    /* QNUFS: checksum verification on read (ZFS-inspired block integrity). */
+    if ((*n).flags & VFS_CHECKSUM) != 0 && (*n).checksum != 0 && !(*n).data.is_null() {
+        let got = rust_crc32((*n).data, (*n).size);
+        if got != (*n).checksum {
+            log_write(b"[QNUFS] checksum mismatch\n\0".as_ptr());
+            return -5; /* EIO */
+        }
+    }
     core::ptr::copy_nonoverlapping((*n).data.add(off as usize), buf as *mut u8, len as usize);
     len as i32
 }
@@ -359,47 +385,62 @@ pub unsafe extern "C" fn vfs_write(
         Some(v) => v,
         None => return -1,
     };
-    if ((*n).flags & VFS_COW) != 0 && !(*n).data.is_null() {
-        let nc = if need > (*n).cap as u64 {
-            match u32::try_from(need.saturating_add(64)) {
-                Ok(v) => v,
-                Err(_) => return -1,
-            }
-        } else {
-            (*n).cap
-        };
-        let nd = kmalloc(nc as usize);
-        if nd.is_null() {
-            return -1;
-        }
-        core::ptr::copy_nonoverlapping((*n).data, nd, (*n).cap as usize);
-        kfree((*n).data); /* CoW replaces the old, private buffer */
-        (*n).data = nd;
-        (*n).cap = nc;
-    } else if need > (*n).cap as u64 {
-        let nc = match u32::try_from(need.saturating_add(64)) {
+    /* QNUFS txg begin (ZFS-inspired transaction group). */
+    crate::qnufs::qnufs_txg_begin();
+
+    let mut new_cap: u32 = (*n).cap;
+    if need > (*n).cap as u64 {
+        new_cap = match u32::try_from(need.saturating_add(64)) {
             Ok(v) => v,
             Err(_) => return -1,
         };
-        let nd = kmalloc(nc as usize);
-        if nd.is_null() {
-            return -1;
+    }
+
+    if ((*n).flags & VFS_COW) != 0 && !(*n).data.is_null() {
+        /* COW: if extent is shared (snapshot), clone before mutation; else realloc in place. */
+        let cow = crate::qnufs::qnufs_cow_prepare((*n).data, new_cap, (*n).size as u32);
+        if cow.copied != 0 {
+            (*n).data = cow.data;
+            (*n).cap = cow.cap;
+        } else if need > (*n).cap as u64 {
+            let nd = kmalloc(new_cap as usize);
+            if nd.is_null() { return -1; }
+            if (*n).cap > 0 {
+                core::ptr::copy_nonoverlapping((*n).data, nd, (*n).cap as usize);
+            }
+            // replace extent registration
+            crate::qnufs::qnufs_extent_release((*n).data);
+            (*n).data = nd;
+            (*n).cap = new_cap;
+            crate::qnufs::qnufs_extent_adopt((*n).data, (*n).cap);
         }
+    } else if need > (*n).cap as u64 {
+        let nd = kmalloc(new_cap as usize);
+        if nd.is_null() { return -1; }
         if !(*n).data.is_null() && (*n).cap > 0 {
             core::ptr::copy_nonoverlapping((*n).data, nd, (*n).cap as usize);
-            kfree((*n).data);
+            crate::qnufs::qnufs_extent_release((*n).data);
         }
         (*n).data = nd;
-        (*n).cap = nc;
+        (*n).cap = new_cap;
+        crate::qnufs::qnufs_extent_adopt((*n).data, (*n).cap);
+    } else if (*n).data.is_null() && new_cap > 0 {
+        let nd = kmalloc(new_cap as usize);
+        if nd.is_null() { return -1; }
+        (*n).data = nd;
+        (*n).cap = new_cap;
+        crate::qnufs::qnufs_extent_adopt((*n).data, (*n).cap);
     }
+
     if len > 0 {
         core::ptr::copy_nonoverlapping(buf as *const u8, (*n).data.add(off as usize), len as usize);
     }
     if need > (*n).size {
         (*n).size = need;
     }
-    /* Defer CRC32 to vfs_checksum/ls/info instead of hashing on every write. */
-    (*n).checksum = 0;
+    /* QNUFS: always maintain checksum (ZFS-inspired) and commit txg. */
+    (*n).checksum = rust_crc32((*n).data, (*n).size);
+    crate::qnufs::qnufs_txg_commit();
     len as i32
 }
 
@@ -408,7 +449,7 @@ pub unsafe extern "C" fn vfs_checksum(n: *mut VfsNode) -> u32 {
     if n.is_null() || (*n).node_type != VFS_FILE {
         return 0;
     }
-    (*n).checksum = rust_crc32((*n).data, (*n).size);
+    (*n).checksum = crate::qnufs::qnufs_checksum((*n).data, (*n).size);
     (*n).checksum
 }
 
@@ -452,12 +493,18 @@ pub unsafe extern "C" fn vfs_ls(path: *const u8) {
         } else {
             b"\0".as_ptr()
         };
+        let csum = if ((*c).flags & VFS_CHECKSUM) != 0 {
+            b"[cs]\0".as_ptr()
+        } else {
+            b"\0".as_ptr()
+        };
         log_printf(
-            b"%s%s%s%s\n\0".as_ptr(),
+            b"%s%s%s%s%s\n\0".as_ptr(),
             (*c).name.as_ptr(),
             suf,
             sv,
             cow,
+            csum,
         );
         c = (*c).next;
     }
@@ -476,13 +523,17 @@ pub unsafe extern "C" fn vfs_info(path: *const u8) {
         b"file\0".as_ptr()
     };
     vfs_checksum(n);
+    let sup = crate::qnufs::qnufs_super();
+    let (txg, snaps) = if sup.is_null() { (0u64, 0u64) } else { ((*sup).txg, (*sup).snapshots) };
     log_printf(
-        b"name=%s type=%s flags=%x size=%lu checksum=%x\n\0".as_ptr(),
+        b"name=%s type=%s flags=%x size=%lu checksum=%x txg=%lu snaps=%lu\n\0".as_ptr(),
         (*n).name.as_ptr(),
         tstr,
         (*n).flags,
         (*n).size,
         (*n).checksum,
+        txg,
+        snaps,
     );
 }
 
@@ -525,7 +576,7 @@ unsafe fn free_node(n: *mut VfsNode) {
         c = next;
     }
     if !(*n).data.is_null() {
-        kfree((*n).data);
+        crate::qnufs::qnufs_extent_release((*n).data);
     }
     kfree(n as *mut u8);
 }
