@@ -1,3 +1,4 @@
+// kernel/drivers/serial.c: defines outb, inb, serial_ready.
 #include <qnu/types.h>
 #include <qnu/log.h>
 
