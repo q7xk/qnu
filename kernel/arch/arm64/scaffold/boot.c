@@ -1,3 +1,4 @@
+// kernel/arch/arm64/scaffold/boot.c: QNU boot source module.
 #include <qnu/types.h>
 /* QNU arm64 boot scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
