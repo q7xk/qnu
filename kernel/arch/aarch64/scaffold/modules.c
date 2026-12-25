@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/modules.c: defines qnu_aarch64_modules_init, qnu_aarch64_modules_supported, qnu_aarch64_modules_name.
 #include <qnu/types.h>
 /* QNU aarch64 modules scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
