@@ -1,3 +1,4 @@
+// kernel/core/signal.c: global signal mask and delivery helpers (signal_send, signal_kill_pgid, signal_procmask).
 #include <qnu/signal.h>
 #include <qnu/proc.h>
 #include <qnu/log.h>
