@@ -1,3 +1,4 @@
+// kernel/zig/src/init.zig: Zig kernel component initialization (zig_kernel_init).
 const qnufs = @import("qnufs.zig");
 
 extern fn log_write(s: [*:0]const u8) void;
