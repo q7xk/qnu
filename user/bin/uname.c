@@ -1,3 +1,4 @@
+// user/bin/uname.c: defines sl, main.
 #include "../lib/syscall.h"
 struct uts { char sys[65],node[65],rel[65],ver[65],mach[65]; };
 static int sl(const char*s){int n=0;while(s[n])n++;return n;}
