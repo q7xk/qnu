@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/i2c.c: QNU i2c source module.
 #include <qnu/types.h>
 /* QNU arm i2c scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
