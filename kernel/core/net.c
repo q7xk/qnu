@@ -1,3 +1,4 @@
+// kernel/core/net.c: networking device/stack glue (bswap16, bswap32, ip_checksum).
 #include <qnu/net.h>
 #include <qnu/log.h>
 
