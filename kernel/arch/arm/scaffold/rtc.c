@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/rtc.c: QNU rtc source module.
 #include <qnu/types.h>
 /* QNU arm rtc scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
