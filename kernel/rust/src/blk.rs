@@ -1,3 +1,4 @@
+// kernel/rust/src/blk.rs: defines blk_count, blk_register, blk_get.
 use core::ffi::c_void;
 
 pub const BLK_SECTOR: usize = 512;
