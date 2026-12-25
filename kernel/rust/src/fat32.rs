@@ -1,3 +1,4 @@
+// kernel/rust/src/fat32.rs: FAT32 filesystem reader and fsck (fat32_read_file, fat32_fsck, fat32_write_file).
 use core::ffi::c_void;
 use crate::blk::BlkDev;
 
