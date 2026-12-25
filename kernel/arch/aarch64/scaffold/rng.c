@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/rng.c: defines qnu_aarch64_rng_init, qnu_aarch64_rng_supported, qnu_aarch64_rng_name.
 #include <qnu/types.h>
 /* QNU aarch64 rng scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
