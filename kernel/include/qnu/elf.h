@@ -1,3 +1,4 @@
+// kernel/include/qnu/elf.h: defines elf_load.
 #ifndef QNU_ELF_H
 #define QNU_ELF_H
 #include <qnu/types.h>
