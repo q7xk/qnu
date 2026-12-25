@@ -1,3 +1,4 @@
+// kernel/include/qnu/spinlock.h: defines spin_init, spin_trylock, spin_lock.
 #ifndef QNU_SPINLOCK_H
 #define QNU_SPINLOCK_H
 
