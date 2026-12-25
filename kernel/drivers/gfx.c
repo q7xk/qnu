@@ -1,3 +1,4 @@
+// kernel/drivers/gfx.c: defines gfx_init, gfx_get_fb, gfx_put_pixel.
 #include <qnu/gfx.h>
 #include <qnu/boot.h>
 #include <qnu/mm.h>
