@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/cmdline.c: defines qnu_aarch64_cmdline_init, qnu_aarch64_cmdline_supported, qnu_aarch64_cmdline_name.
 #include <qnu/types.h>
 /* QNU aarch64 cmdline scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
