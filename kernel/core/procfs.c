@@ -1,3 +1,4 @@
+// kernel/core/procfs.c: /proc virtual filesystem entries (append_str, append_u64, write_proc_file).
 #include <qnu/procfs.h>
 #include <qnu/vfs.h>
 #include <qnu/mm.h>
