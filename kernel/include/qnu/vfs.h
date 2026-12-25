@@ -1,3 +1,4 @@
+// kernel/include/qnu/vfs.h: defines vfs_init, vfs_root, vfs_lookup.
 #ifndef QNU_VFS_H
 #define QNU_VFS_H
 #include <qnu/types.h>
