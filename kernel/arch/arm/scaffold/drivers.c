@@ -1,3 +1,4 @@
+// kernel/arch/arm/scaffold/drivers.c: QNU drivers source module.
 #include <qnu/types.h>
 /* QNU arm drivers scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
