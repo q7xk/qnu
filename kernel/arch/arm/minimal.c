@@ -1,3 +1,4 @@
+// kernel/arch/arm/minimal.c: QNU minimal source module.
 #include <qnu/log.h>
 #include <qnu/boot.h>
 #include <qnu/types.h>
