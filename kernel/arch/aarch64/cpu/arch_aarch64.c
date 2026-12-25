@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/cpu/arch_aarch64.c: defines arch_aarch64_halt, arch_aarch64_irq_enable, arch_aarch64_irq_disable.
 #include <qnu/log.h>
 #include <qnu/types.h>
 
