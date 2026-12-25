@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/drivers.c: defines qnu_aarch64_drivers_init, qnu_aarch64_drivers_supported, qnu_aarch64_drivers_name.
 #include <qnu/types.h>
 /* QNU aarch64 drivers scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
