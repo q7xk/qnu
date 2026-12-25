@@ -1,3 +1,4 @@
+// kernel/include/qnu/cpu.h: defines cpu_info_init, cpu_info_dump, cpu_has_apic.
 #ifndef QNU_CPU_H
 #define QNU_CPU_H
 #include <qnu/types.h>
