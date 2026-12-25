@@ -1,3 +1,4 @@
+// kernel/arch/riscv/scaffold/cache.c: QNU cache source module.
 #include <qnu/types.h>
 /* QNU riscv cache scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
