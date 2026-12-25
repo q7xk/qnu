@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/dma.c: defines qnu_aarch64_dma_init, qnu_aarch64_dma_supported, qnu_aarch64_dma_name.
 #include <qnu/types.h>
 /* QNU aarch64 dma scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
