@@ -1,3 +1,4 @@
+// kernel/arch/aarch64/scaffold/usb.c: defines qnu_aarch64_usb_init, qnu_aarch64_usb_supported, qnu_aarch64_usb_name.
 #include <qnu/types.h>
 /* QNU aarch64 usb scaffold.
  * Real port work must replace this with hardware/arch-specific implementation.
