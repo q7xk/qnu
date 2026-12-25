@@ -1,3 +1,4 @@
+// kernel/core/syscall.zig: POSIX-like syscall dispatch in Zig (syscall_init, syscall_set_kernel_rsp, syscall_dispatch).
 const MAX_FD: usize = 32;
 const PIPE_BUF: usize = 1024;
 
