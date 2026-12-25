@@ -1,3 +1,4 @@
+// kernel/core/proc.c: process table, lifecycle, fork/exec/wait (hhdm, fatal_signal, proc_init).
 #include <qnu/proc.h>
 #include <qnu/sched.h>
 #include <qnu/frame.h>
