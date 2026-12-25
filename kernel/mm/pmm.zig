@@ -1,3 +1,4 @@
+// kernel/mm/pmm.zig: physical page bitmap allocator in Zig (pmm_init, pmm_alloc_page, pmm_free_page).
 const PAGE_SIZE: u64 = 4096;
 const LIMINE_MEMMAP_USABLE: u64 = 0;
 
