@@ -1,3 +1,4 @@
+// kernel/include/qnu/mm.h: defines pmm_init, pmm_alloc_page, pmm_alloc_pages.
 #ifndef QNU_MM_H
 #define QNU_MM_H
 #include <qnu/types.h>
