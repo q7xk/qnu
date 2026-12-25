@@ -1,3 +1,4 @@
+// kernel/rust/src/mount.rs: defines mount_add, mount_lookup, mount_list.
 const MAX_MOUNT: usize = 16;
 
 #[repr(C)]
