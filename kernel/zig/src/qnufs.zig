@@ -2,7 +2,7 @@
 const std = @import("std");
 
 pub const BLOCK_SIZE: u32 = 4096;
-pub const MAX_EXTENTS: usize = 16;
+pub const MAX_EXTENTS = 16;
 pub const MAX_SNAPSHOTS: usize = 32;
 pub const FS_MAGIC: u32 = 0x514E5546; // "QNUF"
 
@@ -22,7 +22,7 @@ pub const QnufsInode = extern struct {
     n_extents: u16 = 0,
     generation: u32 = 0,
     checksum: u32 = 0,
-    extents: [MAX_EXTENTS]QnufsExtent = [_]QnufsExtent{.{}} ** MAX_EXTENTS,
+    extents: [MAX_EXTENTS]QnufsExtent = std.mem.zeroes([MAX_EXTENTS]QnufsExtent),
 };
 
 pub const QnufsTxg = extern struct {
@@ -49,7 +49,7 @@ pub export fn qnufs_z_crc32(data: [*]const u8, len: usize) callconv(.c) u32 {
 
 pub export fn qnufs_z_extent_checksum(data: [*]const u8, len: usize) callconv(.c) u32 {
     // Fletcher-like mix over CRC32 for extent-level verification (ZFS-inspired checksum envelope).
-    const c = qnufs_crc32(data, len);
+    const c = qnufs_z_crc32(data, len);
     var mix: u32 = 2166136261;
     var i: usize = 0;
     while (i < len) : (i += 64) {

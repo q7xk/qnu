@@ -7,6 +7,7 @@ pub const VFS_FILE: u32 = 1;
 pub const VFS_DIR: u32 = 2;
 pub const VFS_SUBVOL: u32 = 4;
 pub const VFS_COW: u32 = 8;
+pub const VFS_DEV: u32 = 16;
 pub const VFS_CHECKSUM: u32 = 32; /* QNUFS: checksum-verified data */
 
 #[repr(C)]

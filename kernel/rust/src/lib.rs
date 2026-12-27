@@ -1,21 +1,39 @@
 #![no_std]
 #![no_main]
 
+pub mod abi;
+pub mod acpi;
+pub mod acpi_pm;
 pub mod ahci;
 pub mod blk;
 pub mod blk_cache;
 pub mod disk;
+pub mod dmesg;
 pub mod fat32;
+pub mod gfx;
 pub mod initramfs;
+pub mod keyboard;
+pub mod module;
 pub mod mount;
+pub mod net;
 pub mod nvme;
 pub mod part;
+pub mod pci;
+pub mod procfs;
+pub mod qnufs;
 pub mod ramdisk;
 pub mod random;
+pub mod rtc;
+pub mod selftest;
+pub mod serial;
+pub mod signal;
+pub mod smp;
+pub mod tty;
 pub mod uaccess;
+pub mod usb;
+pub mod usb_hid;
 pub mod vfs;
 pub mod virtio_blk;
-pub mod qnufs;
 
 use core::panic::PanicInfo;
 
