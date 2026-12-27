@@ -130,9 +130,11 @@ $(BUILD_DIR)/%.o: %.zig | dirs
 	@mkdir -p $(dir $@)
 	$(ZIG) build-obj $< $(TARGET_ZIG) -O ReleaseSmall -femit-bin=$@
 
-$(RUST_LIB): kernel/rust/src/lib.rs | dirs
+RUST_SRCS := $(shell find kernel/rust/src -name '*.rs')
+
+$(RUST_LIB): $(RUST_SRCS) | dirs
 	@mkdir -p $(dir $@)
-	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib $< -o $@ 2>/dev/null; then \
+	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@ 2>/dev/null; then \
 		echo "[rust] built for $(TARGET_RUST)"; \
 	else \
 		echo "[rust] target $(TARGET_RUST) unavailable, creating empty stub"; \

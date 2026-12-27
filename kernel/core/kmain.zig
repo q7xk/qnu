@@ -41,6 +41,7 @@ extern fn console_init(fb_addr: ?*anyopaque, width: u32, height: u32, pitch: u32
 extern fn arch_cpu_init() callconv(.c) void;
 extern fn interrupts_init() callconv(.c) void;
 extern fn pit_init(hz: u32) callconv(.c) void;
+extern fn pit_get_ticks() callconv(.c) u64;
 extern fn pic_clear_mask(irq: u8) callconv(.c) void;
 extern fn keyboard_init() callconv(.c) void;
 extern fn hal_irq_enable() callconv(.c) void;
@@ -82,6 +83,7 @@ extern fn dmesg_init() callconv(.c) void;
 extern fn rtc_init() callconv(.c) void;
 extern fn random_init() callconv(.c) void;
 extern fn procfs_init() callconv(.c) void;
+extern fn procfs_refresh() callconv(.c) void;
 
 extern fn sched_init() callconv(.c) void;
 extern fn sched_create_kernel_thread(
@@ -97,7 +99,13 @@ extern fn shell_poll() callconv(.c) void;
 fn kernelIdle(arg: ?*anyopaque) callconv(.c) void {
     _ = arg;
     // Kernel task that runs whenever no user process is scheduled.
+    var last_sec: u64 = 0;
     while (true) {
+        const sec = pit_get_ticks() / 100;
+        if (sec != last_sec) {
+            last_sec = sec;
+            procfs_refresh();
+        }
         shell_poll();
         asm volatile ("hlt");
     }

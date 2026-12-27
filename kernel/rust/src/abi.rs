@@ -16,6 +16,25 @@ pub struct BootInfo {
     pub fb_addr: *mut c_void,
 }
 
+/// Linux-compatible `struct sysinfo` (112 bytes on x86_64).
+#[repr(C)]
+pub struct Sysinfo {
+    pub uptime: i64,
+    pub loads: [u64; 3],
+    pub totalram: u64,
+    pub freeram: u64,
+    pub sharedram: u64,
+    pub bufferram: u64,
+    pub totalswap: u64,
+    pub freeswap: u64,
+    pub procs: u16,
+    pub pad: u16,
+    pub totalhigh: u64,
+    pub freehigh: u64,
+    pub mem_unit: u32,
+    pub _padding: [u8; 4],
+}
+
 #[inline(always)]
 pub unsafe fn outb(port: u16, val: u8) {
     #[cfg(target_arch = "x86_64")]

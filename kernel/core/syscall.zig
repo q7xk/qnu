@@ -152,6 +152,23 @@ const QnuWinsize = extern struct {
     yp: u16,
 };
 
+const QnuSysinfo = extern struct {
+    uptime: i64,
+    loads: [3]u64,
+    totalram: u64,
+    freeram: u64,
+    sharedram: u64,
+    bufferram: u64,
+    totalswap: u64,
+    freeswap: u64,
+    procs: u16,
+    pad: u16,
+    totalhigh: u64,
+    freehigh: u64,
+    mem_unit: u32,
+    _padding: [4]u8,
+};
+
 const QnuUtsname = extern struct {
     sysname: [65]u8,
     nodename: [65]u8,
@@ -172,6 +189,9 @@ extern fn qnu_bind(fd: c_int, ip: u32, port: u16) callconv(.c) c_int;
 extern fn qnu_connect(fd: c_int, ip: u32, port: u16) callconv(.c) c_int;
 extern fn qnu_sendto(fd: c_int, buf: ?*const anyopaque, len: u16, dst_ip: u32, dst_port: u16) callconv(.c) c_int;
 extern fn qnu_recvfrom(fd: c_int, buf: ?*anyopaque, max_len: u16, src_ip: ?*u32, src_port: ?*u16) callconv(.c) c_int;
+extern fn devfs_read(name: [*]const u8, name_len: usize, buf: ?*anyopaque, len: usize, off: u64) callconv(.c) i64;
+extern fn devfs_write(name: [*]const u8, name_len: usize, buf: ?*const anyopaque, len: usize, off: u64) callconv(.c) i64;
+extern fn qnu_sysinfo(out: ?*anyopaque) callconv(.c) c_int;
 
 extern fn kmalloc(size: usize) callconv(.c) ?*anyopaque;
 extern fn kfree(ptr: ?*anyopaque) callconv(.c) void;
@@ -288,7 +308,7 @@ pub export fn syscall_init() callconv(.c) void {
     wrmsr(MSR_LSTAR, @intFromPtr(&syscall_entry));
     wrmsr(MSR_SFMASK, 0);
     var e = rdmsr(MSR_EFER);
-    e |= 1;
+    e |= 1 | (1 << 11); // SCE + NXE
     wrmsr(MSR_EFER, e);
     log_ok("Syscall interface initialized");
 }
@@ -350,15 +370,6 @@ fn fdAllocPipe(p: *Proc, pipe: *Pipe, fd_type: c_int) c_int {
         }
     }
     return -1;
-}
-
-fn isDev(n: ?*VfsNode, name: [*:0]const u8) bool {
-    const nd = n orelse return false;
-    var i: usize = 0;
-    while (i < nd.name.len and name[i] != 0 and nd.name[i] != 0) : (i += 1) {
-        if (name[i] != nd.name[i]) return false;
-    }
-    return name[i] == 0 and (i >= nd.name.len or nd.name[i] == 0);
 }
 
 fn fillStat(nd: ?*VfsNode, st: *QnuStat, cur: ?*Proc) void {
@@ -487,15 +498,13 @@ pub export fn syscall_dispatch(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
             if (cur.fds[fd].fd_type == QNU_FD_FILE) {
                 const node = cur.fds[fd].node;
                 if (node) |nd| {
-                    if ((nd.flags & VFS_DEV) != 0 and isDev(nd, "null")) return 0;
-                    if ((nd.flags & VFS_DEV) != 0 and isDev(nd, "zero")) {
-                        var i: u64 = 0;
-                        while (i < len) : (i += 1) {
-                            buf[i] = 0;
+                    if ((nd.flags & VFS_DEV) != 0) {
+                        const dr = devfs_read(&nd.name, nd.name.len, buf_opt, len, cur.fds[fd].off);
+                        if (dr != -2) {
+                            if (dr > 0) cur.fds[fd].off +%= @as(u64, @intCast(dr));
+                            return dr;
                         }
-                        return @intCast(len);
                     }
-                    if ((nd.flags & VFS_DEV) != 0 and isDev(nd, "console")) return 0;
                 }
                 const r = vfs_read(node, cur.fds[fd].off, buf_opt, len);
                 if (r > 0) cur.fds[fd].off +%= @as(u64, @intCast(r));
@@ -533,12 +542,12 @@ pub export fn syscall_dispatch(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
             if (cur.fds[fd].fd_type == QNU_FD_FILE) {
                 const node = cur.fds[fd].node;
                 if (node) |nd| {
-                    if ((nd.flags & VFS_DEV) != 0 and (isDev(nd, "null") or isDev(nd, "zero"))) {
-                        return @intCast(len);
-                    }
-                    if ((nd.flags & VFS_DEV) != 0 and isDev(nd, "console")) {
-                        logBuf(buf, len);
-                        return @intCast(len);
+                    if ((nd.flags & VFS_DEV) != 0) {
+                        const dw = devfs_write(&nd.name, nd.name.len, buf_opt, len, cur.fds[fd].off);
+                        if (dw != -2) {
+                            if (dw > 0) cur.fds[fd].off +%= @as(u64, @intCast(dw));
+                            return dw;
+                        }
                     }
                 }
                 return vfs_write(node, cur.fds[fd].off, buf_opt, len);
@@ -975,6 +984,11 @@ pub export fn syscall_dispatch(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
             const old: u32 = if (maybe_cur) |c| c.umask else 0o22;
             if (maybe_cur) |c| c.umask = @truncate(a1 & 0o777);
             return @intCast(old);
+        },
+        99 => { // sysinfo
+            const info: ?*QnuSysinfo = @ptrFromInt(a1);
+            if (!userRangeWriteOk(info, @sizeOf(QnuSysinfo))) return -14;
+            return qnu_sysinfo(info);
         },
         102 => return if (maybe_cur) |c| c.uid else 0, // getuid
         104 => return if (maybe_cur) |c| c.gid else 0, // getgid

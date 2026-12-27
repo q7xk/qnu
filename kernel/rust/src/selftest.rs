@@ -1,4 +1,7 @@
 // kernel/rust/src/selftest.rs: in-kernel self-test harness (test_spinlock, test_pmm_basic, test_heap_basic).
+use crate::abi::Sysinfo;
+use crate::devfs::{devfs_read, devfs_write};
+use crate::timer::{timer_active_count, timer_after_ms, timer_cancel, timer_uptime_ms, qnu_sysinfo};
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -100,6 +103,55 @@ unsafe fn test_vfs_ramfs() -> i32 {
     0
 }
 
+unsafe fn test_timer() -> i32 {
+    if timer_active_count() == 0 {
+        return -1;
+    }
+    let id = timer_after_ms(1000, 0, None, core::ptr::null_mut());
+    if id >= 0 {
+        return -1;
+    }
+    let id = timer_after_ms(1000, 0, Some(dummy_timer_cb), core::ptr::null_mut());
+    if id < 0 || timer_cancel(id) != 0 {
+        return -1;
+    }
+    let _ = timer_uptime_ms();
+    0
+}
+
+unsafe extern "C" fn dummy_timer_cb(_arg: *mut c_void) {}
+
+unsafe fn test_sysinfo() -> i32 {
+    let mut info: Sysinfo = core::mem::zeroed();
+    if qnu_sysinfo(&mut info) != 0 {
+        return -1;
+    }
+    if info.totalram == 0 || info.mem_unit != 1 || info.uptime < 0 {
+        return -1;
+    }
+    0
+}
+
+unsafe fn test_devfs() -> i32 {
+    let mut buf = [0u8; 8];
+    if devfs_read(b"null\0".as_ptr(), 4, buf.as_mut_ptr(), buf.len(), 0) != 0 {
+        return -1;
+    }
+    if devfs_write(b"zero\0".as_ptr(), 4, buf.as_ptr(), buf.len(), 0) != 8 {
+        return -1;
+    }
+    if devfs_read(b"zero\0".as_ptr(), 4, buf.as_mut_ptr(), buf.len(), 0) != 8 {
+        return -1;
+    }
+    if buf.iter().any(|&c| c != 0) {
+        return -1;
+    }
+    if devfs_read(b"proc\0".as_ptr(), 4, buf.as_mut_ptr(), buf.len(), 0) != -2 {
+        return -1;
+    }
+    0
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn selftest_run_all() -> i32 {
     let mut fails: i32 = 0;
@@ -129,6 +181,27 @@ pub unsafe extern "C" fn selftest_run_all() -> i32 {
         fails += 1;
     } else {
         log_write(b"[TEST] vfs_ramfs: PASS\n\0".as_ptr());
+    }
+
+    if test_timer() < 0 {
+        log_write(b"[TEST] timer: FAIL\n\0".as_ptr());
+        fails += 1;
+    } else {
+        log_write(b"[TEST] timer: PASS\n\0".as_ptr());
+    }
+
+    if test_sysinfo() < 0 {
+        log_write(b"[TEST] sysinfo: FAIL\n\0".as_ptr());
+        fails += 1;
+    } else {
+        log_write(b"[TEST] sysinfo: PASS\n\0".as_ptr());
+    }
+
+    if test_devfs() < 0 {
+        log_write(b"[TEST] devfs: FAIL\n\0".as_ptr());
+        fails += 1;
+    } else {
+        log_write(b"[TEST] devfs: PASS\n\0".as_ptr());
     }
 
     fails

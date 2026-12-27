@@ -67,6 +67,23 @@ int main(int argc, char **argv) {
     unsigned char rnd[8];
     W("[abi] getrandom="); pn(getrandom(rnd, 8)); W("\n");
 
+    struct { long uptime; unsigned long loads[3], totalram, freeram, sharedram, bufferram, totalswap, freeswap; unsigned short procs, pad; unsigned long totalhigh, freehigh; unsigned mem_unit; char pad2[4]; } si;
+    long si_r = sysinfo(&si);
+    W("[abi] sysinfo="); pn(si_r); W(" uptime="); pn(si.uptime); W(" totalram="); pn((long)si.totalram); W("\n");
+
+    int zfd = (int)open("/dev/zero", 0);
+    char zbuf[4] = {1, 1, 1, 1};
+    long zr = read(zfd, zbuf, 4);
+    W("[abi] dev_zero="); pn(zfd); W(" read="); pn(zr); W(" byte="); pn(zbuf[0]); W("\n");
+    close(zfd);
+
+    int pfd = (int)open("/proc/uptime", 0);
+    char pbuf[32];
+    long pr = read(pfd, pbuf, 31);
+    if (pr > 0) pbuf[pr] = 0; else pbuf[0] = 0;
+    W("[abi] proc_uptime="); pn(pfd); W(" read="); pn(pr); W(" ["); W(pbuf); W("]\n");
+    close(pfd);
+
     char cwd[64];
     long n = getcwd(cwd, sizeof(cwd));
     W("[abi] getcwd="); pn(n); W(" path="); write(1, cwd, (u64)n); W("\n");

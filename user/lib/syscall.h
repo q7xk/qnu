@@ -18,6 +18,7 @@ static inline i64 wait4(i64 pid,int*st,int opt){ return sys3(61,pid,(i64)st,opt)
 static inline i64 kill(i64 pid,i64 sig){ return sys2(62,pid,sig); }
 static inline i64 rt_sigaction(int sig,void*act,void*old,u64 sz){ return sys4(13,sig,(i64)act,(i64)old,(i64)sz); }
 static inline i64 uname(void*buf){ return sys1(63,(i64)buf); }
+static inline i64 sysinfo(void*info){ return sys1(99,(i64)info); }
 static inline i64 sys5(i64 n,i64 a1,i64 a2,i64 a3,i64 a4,i64 a5){
     i64 r; register i64 r10 __asm__("r10")=a4; register i64 r8 __asm__("r8")=a5;
     __asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a1),"S"(a2),"d"(a3),"r"(r10),"r"(r8):"rcx","r11","memory");

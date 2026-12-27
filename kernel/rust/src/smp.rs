@@ -87,7 +87,7 @@ unsafe fn smp_boot_ap(apic_id: u32, vector_page: u8) {
 
 #[no_mangle]
 pub unsafe extern "C" fn smp_init() {
-    let n = 1u32; /* SMP disabled: avoid AP boot page fault */
+    let mut n = 1u32; /* SMP disabled: avoid AP boot page fault */
     if n > MAX_CPUS as u32 {
         n = MAX_CPUS as u32;
     }

@@ -7,6 +7,8 @@ pub mod acpi_pm;
 pub mod ahci;
 pub mod blk;
 pub mod blk_cache;
+pub mod debug;
+pub mod devfs;
 pub mod disk;
 pub mod dmesg;
 pub mod fat32;
@@ -28,6 +30,7 @@ pub mod selftest;
 pub mod serial;
 pub mod signal;
 pub mod smp;
+pub mod timer;
 pub mod tty;
 pub mod uaccess;
 pub mod usb;
@@ -44,7 +47,10 @@ extern "C" {
 #[no_mangle]
 pub extern "C" fn rust_kernel_init() {
     let msg = b"[RUST] Safe kernel components initialized\n\0";
-    unsafe { log_write(msg.as_ptr()); }
+    unsafe {
+        log_write(msg.as_ptr());
+        crate::timer::timer_init();
+    }
 }
 
 /* ---- memory/string primitives (replace kernel/core/string.c) ---- */
@@ -146,7 +152,12 @@ pub extern "C" fn hal_timer_ticks() -> u64 { unsafe { pit_get_ticks() } }
 /* ---- PIT (replaces kernel/drivers/pit.c) ---- */
 static mut PIT_TICKS: u64 = 0;
 #[no_mangle]
-pub extern "C" fn pit_tick() { unsafe { PIT_TICKS = PIT_TICKS.wrapping_add(1); } }
+pub extern "C" fn pit_tick() {
+    unsafe {
+        PIT_TICKS = PIT_TICKS.wrapping_add(1);
+        crate::timer::timer_tick();
+    }
+}
 #[no_mangle]
 pub extern "C" fn pit_get_ticks() -> u64 { unsafe { core::ptr::read_volatile(&PIT_TICKS) } }
 #[no_mangle]
@@ -168,6 +179,8 @@ pub unsafe extern "C" fn panic(msg: *const u8) -> ! {
     log_write(b"\n[KERNEL PANIC] \0".as_ptr());
     if !msg.is_null() { log_write(msg); } else { log_write(b"(unknown)\0".as_ptr()); }
     log_write(b"\n\0".as_ptr());
+    #[cfg(target_arch = "x86_64")]
+    crate::debug::qnu_stack_trace(8);
     loop {
         #[cfg(target_arch="x86_64")] core::arch::asm!("cli; hlt");
         #[cfg(target_arch="aarch64")] core::arch::asm!("msr daifset, #2; wfe");

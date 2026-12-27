@@ -44,6 +44,14 @@ pub unsafe extern "C" fn blk_count() -> i32 {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn blk_at(idx: i32) -> *mut BlkDev {
+    if idx < 0 || idx as usize >= COUNT {
+        return core::ptr::null_mut();
+    }
+    DEVS[idx as usize]
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn blk_register(dev: *mut BlkDev) -> i32 {
     if dev.is_null() || COUNT >= MAX_BLK {
         return -1;
