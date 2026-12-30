@@ -8,6 +8,7 @@ const MAX_SOCKETS: usize = 32;
 
 const ETH_TYPE_ARP: u16 = 0x0806;
 const ETH_TYPE_IPV4: u16 = 0x0800;
+const IP_PROTO_ICMP: u8 = 1;
 const IP_PROTO_TCP: u8 = 6;
 const IP_PROTO_UDP: u8 = 17;
 const AF_INET: i32 = 2;
@@ -181,6 +182,31 @@ unsafe fn arp_learn(ip: u32, mac: *const u8) {
     }
 }
 
+unsafe fn arp_lookup(ip: u32) -> Option<[u8; 6]> {
+    let mut i: usize = 0;
+    while i < MAX_ARP {
+        if ARP_TABLE[i].valid && ARP_TABLE[i].ip == ip {
+            return Some(ARP_TABLE[i].mac);
+        }
+        i += 1;
+    }
+    None
+}
+
+unsafe fn resolve_dst_mac(dev: *const NetDev, dst_ip: u32) -> [u8; 6] {
+    if let Some(mac) = arp_lookup(dst_ip) {
+        return mac;
+    }
+    let gw = (*dev).gateway;
+    let mask = (*dev).netmask;
+    if mask != 0 && gw != 0 && (dst_ip & mask) != ((*dev).ip & mask) {
+        if let Some(mac) = arp_lookup(gw) {
+            return mac;
+        }
+    }
+    [0xFFu8; 6]
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn net_rx_frame(dev: *mut NetDev, frame: *const c_void, len: u16) {
     if dev.is_null() || frame.is_null() || (len as usize) < core::mem::size_of::<EthHdr>() {
@@ -224,7 +250,26 @@ pub unsafe extern "C" fn net_rx_frame(dev: *mut NetDev, frame: *const c_void, le
         }
         let l4 = payload.add(ihl as usize);
         let l4_len = plen - ihl;
-        if read_unaligned(addr_of!((*ip).proto)) == IP_PROTO_UDP
+        let proto = read_unaligned(addr_of!((*ip).proto));
+        let src_ip = bswap32(read_unaligned(addr_of!((*ip).src_ip)));
+        if proto == IP_PROTO_ICMP && l4_len >= 8 && *l4 == 8 {
+            /* ICMP Echo Request -> Echo Reply */
+            let reply_len = if l4_len <= 1480 { l4_len } else { 1480 };
+            let mut reply = [0u8; 1480];
+            let mut k: u16 = 0;
+            while k < reply_len {
+                reply[k as usize] = *l4.add(k as usize);
+                k += 1;
+            }
+            reply[0] = 0; /* Echo Reply */
+            reply[2] = 0;
+            reply[3] = 0;
+            let csum = ip_checksum(reply.as_ptr() as *const c_void, reply_len);
+            let cbytes = csum.to_ne_bytes();
+            reply[2] = cbytes[0];
+            reply[3] = cbytes[1];
+            let _ = net_ipv4_send(dev, src_ip, IP_PROTO_ICMP, reply.as_ptr() as *const c_void, reply_len);
+        } else if proto == IP_PROTO_UDP
             && (l4_len as usize) >= core::mem::size_of::<UdpHdr>()
         {
             let udp = l4 as *const UdpHdr;
@@ -270,7 +315,8 @@ pub unsafe extern "C" fn net_ipv4_send(
     let mut frame = [0u8; 1518];
     let eth = frame.as_mut_ptr() as *mut EthHdr;
     let ip = frame.as_mut_ptr().add(core::mem::size_of::<EthHdr>()) as *mut Ipv4Hdr;
-    write_unaligned(addr_of_mut!((*eth).dst), [0xFFu8; 6]);
+    let dst_mac = resolve_dst_mac(dev, dst_ip);
+    write_unaligned(addr_of_mut!((*eth).dst), dst_mac);
     write_unaligned(addr_of_mut!((*eth).src), (*dev).mac);
     write_unaligned(addr_of_mut!((*eth).ethertype), bswap16(ETH_TYPE_IPV4));
 
@@ -491,4 +537,76 @@ pub unsafe extern "C" fn qnu_close(fd: i32) -> i32 {
     }
     SOCKETS[fd as usize].used = false;
     0
+}
+
+/* Linux-style network device counters and ARP resolution helper */
+static mut RX_PACKETS: u64 = 0;
+static mut TX_PACKETS: u64 = 0;
+static mut RX_BYTES: u64 = 0;
+static mut TX_BYTES: u64 = 0;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct NetStats {
+    pub rx_packets: u64,
+    pub tx_packets: u64,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn net_stats_record_rx(bytes: u64) {
+    RX_PACKETS = RX_PACKETS.wrapping_add(1);
+    RX_BYTES = RX_BYTES.wrapping_add(bytes);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn net_stats_record_tx(bytes: u64) {
+    TX_PACKETS = TX_PACKETS.wrapping_add(1);
+    TX_BYTES = TX_BYTES.wrapping_add(bytes);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn net_get_stats(out: *mut NetStats) {
+    if out.is_null() {
+        return;
+    }
+    (*out).rx_packets = RX_PACKETS;
+    (*out).tx_packets = TX_PACKETS;
+    (*out).rx_bytes = RX_BYTES;
+    (*out).tx_bytes = TX_BYTES;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn net_arp_request(dev: *mut NetDev, target_ip: u32) -> i32 {
+    if dev.is_null() || (*dev).send.is_none() {
+        return -1;
+    }
+    let send = (*dev).send.unwrap();
+    let mut pkt = [0u8; core::mem::size_of::<EthHdr>() + core::mem::size_of::<ArpPkt>()];
+    let eth = pkt.as_mut_ptr() as *mut EthHdr;
+    let arp = pkt.as_mut_ptr().add(core::mem::size_of::<EthHdr>()) as *mut ArpPkt;
+
+    write_unaligned(addr_of_mut!((*eth).dst), [0xFFu8; 6]);
+    write_unaligned(addr_of_mut!((*eth).src), (*dev).mac);
+    write_unaligned(addr_of_mut!((*eth).ethertype), bswap16(ETH_TYPE_ARP));
+
+    write_unaligned(addr_of_mut!((*arp).htype), bswap16(1));
+    write_unaligned(addr_of_mut!((*arp).ptype), bswap16(ETH_TYPE_IPV4));
+    write_unaligned(addr_of_mut!((*arp).hlen), 6u8);
+    write_unaligned(addr_of_mut!((*arp).plen), 4u8);
+    write_unaligned(addr_of_mut!((*arp).oper), bswap16(1)); /* ARP Request */
+    write_unaligned(addr_of_mut!((*arp).sha), (*dev).mac);
+    write_unaligned(addr_of_mut!((*arp).tha), [0u8; 6]);
+    write_unaligned(addr_of_mut!((*arp).spa), bswap32((*dev).ip));
+    write_unaligned(addr_of_mut!((*arp).tpa), bswap32(target_ip));
+
+    net_stats_record_tx(pkt.len() as u64);
+    send(dev, pkt.as_ptr() as *const c_void, pkt.len() as u16)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn net_tcp_reset(dev: *mut NetDev, dst_ip: u32, src_port: u16, dst_port: u16) -> i32 {
+    /* RST|ACK = 0x14 */
+    net_tcp_send(dev, dst_ip, src_port, dst_port, 0x14, core::ptr::null(), 0)
 }

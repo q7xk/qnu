@@ -51,3 +51,64 @@ pub unsafe extern "C" fn modules_init() {
     }
     log_ok(b"Module registry initialized\0".as_ptr());
 }
+
+unsafe fn cstr_eq(a: *const u8, b: *const u8) -> bool {
+    if a.is_null() || b.is_null() {
+        return false;
+    }
+    let mut i: usize = 0;
+    loop {
+        let ca = *a.add(i);
+        let cb = *b.add(i);
+        if ca != cb {
+            return false;
+        }
+        if ca == 0 {
+            return true;
+        }
+        i += 1;
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn module_count() -> i32 {
+    MOD_COUNT
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn module_name(idx: i32) -> *const u8 {
+    if idx < 0 || idx >= MOD_COUNT {
+        return ptr::null();
+    }
+    MODS[idx as usize].name
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn module_is_loaded(name: *const u8) -> bool {
+    let mut i: i32 = 0;
+    while i < MOD_COUNT {
+        if cstr_eq(MODS[i as usize].name, name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn module_unregister(name: *const u8) -> i32 {
+    let mut i: i32 = 0;
+    while i < MOD_COUNT {
+        if cstr_eq(MODS[i as usize].name, name) {
+            let mut j = i;
+            while j + 1 < MOD_COUNT {
+                MODS[j as usize] = MODS[(j + 1) as usize];
+                j += 1;
+            }
+            MOD_COUNT -= 1;
+            return 0;
+        }
+        i += 1;
+    }
+    -1
+}
