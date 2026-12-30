@@ -1,42 +1,73 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
+pub mod kalloc;
+
+#[global_allocator]
+static GLOBAL_ALLOC: kalloc::KernelAlloc = kalloc::KernelAlloc;
+
 pub mod abi;
 pub mod acpi;
 pub mod acpi_pm;
 pub mod ahci;
 pub mod blk;
 pub mod blk_cache;
+pub mod capability;
+pub mod cgroup;
 pub mod debug;
 pub mod devfs;
 pub mod disk;
+pub mod dma;
 pub mod dmesg;
+pub mod epoll;
+pub mod eventfd;
+pub mod ext2;
 pub mod fat32;
+pub mod futex;
 pub mod gfx;
 pub mod initramfs;
+pub mod inotify;
+pub mod ipc_msg;
+pub mod ipc_sem;
+pub mod isofs;
 pub mod keyboard;
+pub mod minixfs;
 pub mod module;
 pub mod mount;
+pub mod namespace;
 pub mod net;
+pub mod nfs;
 pub mod nvme;
 pub mod part;
 pub mod pci;
+pub mod pipe;
 pub mod procfs;
+pub mod ptrace;
 pub mod qnufs;
 pub mod ramdisk;
 pub mod random;
+pub mod raw_sock;
+pub mod resource;
+pub mod route;
 pub mod rtc;
+pub mod seccomp;
 pub mod selftest;
 pub mod serial;
+pub mod shm;
 pub mod signal;
 pub mod smp;
+pub mod swap;
 pub mod timer;
+pub mod timerfd;
 pub mod tty;
 pub mod uaccess;
 pub mod usb;
 pub mod usb_hid;
 pub mod vfs;
 pub mod virtio_blk;
+pub mod watchdog;
 
 use core::panic::PanicInfo;
 
@@ -200,12 +231,57 @@ pub unsafe extern "C" fn qnu_assert(cond: bool, expr: *const u8, file: *const u8
     panic(b"assertion failed\0".as_ptr());
 }
 
+struct PanicWriter {
+    buf: [u8; 192],
+    len: usize,
+}
+
+impl PanicWriter {
+    fn flush(&mut self) {
+        if self.len > 0 {
+            self.buf[self.len] = 0;
+            unsafe { log_write(self.buf.as_ptr()); }
+            self.len = 0;
+        }
+    }
+}
+
+impl core::fmt::Write for PanicWriter {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        for &b in s.as_bytes() {
+            if b == b'\n' {
+                self.flush();
+                unsafe { log_write(b"\n\0".as_ptr()); }
+                continue;
+            }
+            if self.len >= self.buf.len() - 1 {
+                self.flush();
+            }
+            self.buf[self.len] = b;
+            self.len += 1;
+        }
+        Ok(())
+    }
+}
+
 #[panic_handler]
-fn rust_panic_handler(_info: &PanicInfo) -> ! {
+fn rust_panic_handler(info: &PanicInfo) -> ! {
+    use core::fmt::Write;
+    #[cfg(target_arch = "x86_64")]
+    unsafe { core::arch::asm!("cli", options(nomem, nostack)); }
+    unsafe { log_write(b"\n[RUST PANIC] \0".as_ptr()); }
+    let mut w = PanicWriter { buf: [0; 192], len: 0 };
+    let _ = write!(&mut w, "{}", info);
+    w.flush();
+    unsafe {
+        log_write(b"\n\0".as_ptr());
+        #[cfg(target_arch = "x86_64")]
+        crate::debug::qnu_stack_trace(16);
+    }
     loop {
-        #[cfg(target_arch="x86_64")] unsafe { core::arch::asm!("hlt"); }
-        #[cfg(target_arch="aarch64")] unsafe { core::arch::asm!("wfe"); }
-        #[cfg(any(target_arch="riscv64", target_arch="riscv32"))] unsafe { core::arch::asm!("wfi"); }
+        #[cfg(target_arch="x86_64")] unsafe { core::arch::asm!("cli; hlt"); }
+        #[cfg(target_arch="aarch64")] unsafe { core::arch::asm!("msr daifset, #2; wfe"); }
+        #[cfg(any(target_arch="riscv64", target_arch="riscv32"))] unsafe { core::arch::asm!("csrci mstatus, 8; wfi"); }
         #[cfg(not(any(target_arch="x86_64",target_arch="aarch64",target_arch="riscv64",target_arch="riscv32")))] core::hint::spin_loop();
     }
 }
