@@ -112,11 +112,20 @@ void xhci_init(void) {
                 u32 bar0 = pci_read32((u8)b, d, f, 0x10);
                 if (bar0 & 1) continue;
                 u64 mmio = bar0 & ~0xFULL;
-                vmm_map(mmio, mmio, 0x3);
+                if (((bar0 >> 1) & 0x3) == 0x2) {
+                    u32 bar1 = pci_read32((u8)b, d, f, 0x14);
+                    mmio |= ((u64)bar1 << 32);
+                }
+                for (u64 off = 0; off < 0x10000; off += 0x1000) {
+                    vmm_map(mmio + off, mmio + off, 0x3);
+                }
                 volatile u32 *cap = (volatile u32 *)mmio;
                 u8 caplen = (u8)(cap[0] & 0xFF);
                 u32 dboff = cap[0x14 / 4] & ~0x3u;
                 u32 rtsoff = cap[0x18 / 4] & ~0x1Fu;
+                vmm_map((mmio + caplen) & ~0xFFFULL, (mmio + caplen) & ~0xFFFULL, 0x3);
+                vmm_map((mmio + dboff) & ~0xFFFULL, (mmio + dboff) & ~0xFFFULL, 0x3);
+                vmm_map((mmio + rtsoff) & ~0xFFFULL, (mmio + rtsoff) & ~0xFFFULL, 0x3);
                 xhci_op = (volatile u32 *)(mmio + caplen);
                 xhci_db = (volatile u32 *)(mmio + dboff);
                 xhci_rt = (volatile u32 *)(mmio + rtsoff);
