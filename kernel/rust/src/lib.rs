@@ -36,6 +36,7 @@ pub mod keyboard;
 pub mod minixfs;
 pub mod module;
 pub mod mount;
+pub mod mouse;
 pub mod namespace;
 pub mod net;
 pub mod nfs;
