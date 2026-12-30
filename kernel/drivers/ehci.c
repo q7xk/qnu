@@ -60,7 +60,9 @@ void ehci_init(void) {
                 u32 bar0 = pci_read32((u8)b, d, f, 0x10);
                 if (bar0 & 1) continue;
                 u64 mmio = bar0 & ~0xFULL;
-                vmm_map(mmio, mmio, 0x3);
+                for (u64 off = 0; off < 0x4000; off += 0x1000) {
+                    vmm_map(mmio + off, mmio + off, 0x3);
+                }
                 volatile u32 *cap = (volatile u32 *)mmio;
                 u8 caplen = (u8)(cap[0] & 0xFF);
                 volatile u32 *op = (volatile u32 *)(mmio + caplen);
