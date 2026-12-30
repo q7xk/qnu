@@ -1,4 +1,4 @@
-// kernel/rust/src/keyboard.rs: PS/2 keyboard IRQ handler and init (replaces kernel/drivers/keyboard.c).
+// kernel/rust/src/keyboard.rs: PS/2 keyboard IRQ handler and init with full 8042 draining.
 use crate::abi::inb;
 
 static mut SHIFT: bool = false;
@@ -7,6 +7,7 @@ static mut EXT: bool = false;
 
 extern "C" {
     fn shell_input_char(c: i8);
+    fn mouse_handle_byte(b: u8);
 }
 
 const MAP: [u8; 128] = {
@@ -41,9 +42,7 @@ const MAP_SHIFT: [u8; 128] = {
     out
 };
 
-#[no_mangle]
-pub unsafe extern "C" fn keyboard_irq() {
-    let sc = inb(0x60);
+unsafe fn handle_scancode(sc: u8) {
     if sc == 0xE0 {
         EXT = true;
         return;
@@ -63,11 +62,7 @@ pub unsafe extern "C" fn keyboard_irq() {
         EXT = false;
         return;
     }
-    if (sc & 0x80) != 0 {
-        EXT = false;
-        return;
-    }
-    if EXT {
+    if (sc & 0x80) != 0 || EXT {
         EXT = false;
         return;
     }
@@ -85,8 +80,33 @@ pub unsafe extern "C" fn keyboard_irq() {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn keyboard_irq() {
+    // Drain the entire 8042 output buffer so edge-triggered IRQ1 never stalls on real hardware.
+    let mut guard: u32 = 0;
+    while guard < 64 {
+        let status = inb(0x64);
+        if (status & 0x01) == 0 {
+            break;
+        }
+        let data = inb(0x60);
+        if (status & 0x20) != 0 {
+            mouse_handle_byte(data);
+        } else {
+            handle_scancode(data);
+        }
+        guard += 1;
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn keyboard_init() {
     SHIFT = false;
     CAPS = false;
     EXT = false;
+    // Drain any stale scancodes left in the 8042 buffer by firmware/bootloader.
+    let mut guard: u32 = 0;
+    while guard < 64 && (inb(0x64) & 0x01) != 0 {
+        let _ = inb(0x60);
+        guard += 1;
+    }
 }

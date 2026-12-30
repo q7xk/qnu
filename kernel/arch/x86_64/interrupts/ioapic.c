@@ -33,9 +33,10 @@ void ioapic_init(void) {
     u32 ver = read_reg(1);
     u32 max_redir = ((ver >> 16) & 0xFF);
     for (u32 i = 0; i <= max_redir && i < 24; i++) ioapic_set_irq(i, 32+i, true);
-    /* route PIT IRQ0 (needed for timer calibration) and keyboard IRQ1 */
+    /* route PIT IRQ0, keyboard IRQ1, and PS/2 mouse IRQ12 */
     ioapic_set_irq(0, 32, false);
     ioapic_set_irq(1, 33, false);
+    ioapic_set_irq(12, 44, false);
     active = true;
     log_printf("[OK] IOAPIC initialized (redir=%u)\n", max_redir + 1);
 }

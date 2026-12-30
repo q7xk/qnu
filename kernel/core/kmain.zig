@@ -44,6 +44,7 @@ extern fn pit_init(hz: u32) callconv(.c) void;
 extern fn pit_get_ticks() callconv(.c) u64;
 extern fn pic_clear_mask(irq: u8) callconv(.c) void;
 extern fn keyboard_init() callconv(.c) void;
+extern fn mouse_init() callconv(.c) void;
 extern fn hal_irq_enable() callconv(.c) void;
 
 extern fn rust_kernel_init() callconv(.c) void;
@@ -183,7 +184,10 @@ pub export fn kmain() callconv(.c) noreturn {
     pit_init(100);
     pic_clear_mask(0);
     pic_clear_mask(1);
+    pic_clear_mask(2);
+    pic_clear_mask(12);
     keyboard_init();
+    mouse_init();
     log_ok("Timer initialized");
 
     sched_init();
