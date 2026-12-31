@@ -134,10 +134,10 @@ RUST_SRCS := $(shell find kernel/rust/src -name '*.rs')
 
 $(RUST_LIB): $(RUST_SRCS) | dirs
 	@mkdir -p $(dir $@)
-	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@ 2>/dev/null; then \
+	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@; then \
 		echo "[rust] built for $(TARGET_RUST)"; \
 	else \
-		echo "[rust] target $(TARGET_RUST) unavailable, creating empty stub"; \
+		echo "[rust] target $(TARGET_RUST) unavailable or build failed, creating empty stub"; \
 		echo '' | $(CC) $(CFLAGS) -x c -c - -o $(BUILD_DIR)/rust/empty.o; \
 		ar rcs $@ $(BUILD_DIR)/rust/empty.o; \
 	fi

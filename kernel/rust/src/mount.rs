@@ -92,6 +92,24 @@ pub unsafe extern "C" fn mount_lookup(target: *const u8) -> *mut Mount {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn mount_remove(target: *const u8) -> i32 {
+    if target.is_null() {
+        return -1;
+    }
+    for i in 0..COUNT {
+        if cstr_eq(&MOUNTS[i].target, target) {
+            for j in i + 1..COUNT {
+                MOUNTS[j - 1] = MOUNTS[j];
+            }
+            COUNT -= 1;
+            MOUNTS[COUNT] = Mount::empty();
+            return 0;
+        }
+    }
+    -1
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn mount_list() {
     for i in 0..COUNT {
         log_printf(
