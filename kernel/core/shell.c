@@ -14,6 +14,14 @@
 #include <qnu/proc.h>
 #include <qnu/part.h>
 #include <qnu/mount.h>
+#include <qnu/console.h>
+#include <qnu/rtc.h>
+#include <qnu/gui.h>
+
+extern int qnu_tables_selftest(void);
+extern u32 qnu_crc32c(const u8*, u64);
+extern const char *qnu_syscall_name(u64);
+extern u32 qnu_unicode_upper(u32);
 
 static char buf[160];
 static int len = 0;
@@ -42,9 +50,9 @@ static void run_cmd(const char *cmd) {
     char p1[128], p2[128], r1[128], r2[128]; const char *rp=rest; next_arg(&rp,p1,128); next_arg(&rp,p2,128); resolve_path(p1,r1,128); resolve_path(p2,r2,128);
 
     if (streq(a,"help")) {
-        log_write("GNU/FreeBSD-like builtins: help uname echo pwd cd ls cat touch mkdir rm cp mv ps df mount umount env id whoami date uptime free sysctl info subvol snap wifi bluetooth pci acpi cpu mem heap memmap ticks exec version reboot clear\n");
+        log_write("Builtins: help uname echo pwd cd ls cat touch mkdir rm cp mv ps df mount umount env id whoami date uptime free sysctl info subvol snap wifi bluetooth pci acpi cpu mem heap memmap ticks exec tables layout version reboot shutdown clear\n");
     } else if (streq(a,"uname")) {
-        if(streq(p1,"-a")) log_write("QNU qnu 0.1 QNU Kernel x86_64\n");
+        if(streq(p1,"-a")) log_write("QNU qnu 0.2 QNU Kernel x86_64\n");
         else log_write("QNU\n");
     } else if (streq(a,"echo")) { log_write(rest); log_write("\n"); }
     else if (streq(a,"pwd")) { log_write(cwd); log_write("\n"); }
@@ -99,7 +107,8 @@ static void run_cmd(const char *cmd) {
     }
     else if (streq(a,"env")) { log_write("PATH=/bin\nHOME=/home/kullanici\nSHELL=/bin/qsh\nOS=QNU\n"); }
     else if (streq(a,"id")||streq(a,"whoami")) { log_write("kullanici uid=0 gid=0\n"); }
-    else if (streq(a,"date")||streq(a,"uptime")) { extern u64 pit_get_ticks(void); u64 t=pit_get_ticks(); log_printf("uptime %lu seconds\n", t/100); }
+    else if (streq(a,"date")) { rtc_time_t rt; rtc_get_display_time(&rt); log_printf("%u-%u-%u %u:%u:%u\n", (u32)rt.year, (u32)rt.month, (u32)rt.day, (u32)rt.hour, (u32)rt.minute, (u32)rt.second); }
+    else if (streq(a,"uptime")) { extern u64 pit_get_ticks(void); u64 t=pit_get_ticks(); log_printf("uptime %lu seconds\n", t/100); }
     else if (streq(a,"free")) { const struct qnu_boot_info*bi=boot_info_get(); u64 t=0,u=0; heap_stats(&t,&u); log_printf("mem total=%luMB usable=%luMB free_pages=%lu heap_used=%lu\n", bi->total_memory/1024/1024, bi->usable_memory/1024/1024, pmm_free_pages(), u); }
     else if (streq(a,"sysctl")) { log_write("kernel.name=QNU\nkernel.version=0.1\nkernel.arch=x86_64\nvm.heap=free-list\nfs.root=ramfs\n"); }
     else if (streq(a,"info")) { vfs_info(*p1?r1:cwd); }
@@ -114,10 +123,26 @@ static void run_cmd(const char *cmd) {
     else if (streq(a,"heap")) { u64 t=0,u=0; heap_stats(&t,&u); log_printf("heap total=%lu used=%lu free=%lu\n", t,u,t-u); }
     else if (streq(a,"memmap")) { struct limine_memmap_response *mm=boot_memmap(); if(!mm) log_write("no memmap\n"); else for(u64 i2=0;i2<mm->entry_count;i2++){ struct limine_memmap_entry*e=mm->entries[i2]; log_printf(" %x base=%lx len=%lx\n", e->type,e->base,e->length);} }
     else if (streq(a,"ticks")) { extern u64 pit_get_ticks(void); log_printf("ticks=%lu sched=%lu\n", pit_get_ticks(), sched_get_ticks()); }
-    else if (streq(a,"reboot")) { log_write("Rebooting...\n"); struct {u16 l;u64 b;} __attribute__((packed)) idtr={0,0}; __asm__ volatile("lidt %0; int $0x03"::"m"(idtr)); }
-    else if (streq(a,"clear")) { log_write("\n"); }
+    else if (streq(a,"tables")) {
+        int ok = qnu_tables_selftest();
+        log_printf("tables kat=%s crc32c(123456789)=%08x sys_write=%s unicode_upper(a)=%c\n",
+                   ok == 0 ? "PASS" : "FAIL", qnu_crc32c((const u8*)"123456789", 9),
+                   qnu_syscall_name(1), (char)qnu_unicode_upper('a'));
+    }
+    else if (streq(a,"layout")) {
+        if (*p1 && p1[0] >= '0' && p1[0] <= '7' && p1[1] == 0) {
+            u32 idx = (u32)(p1[0] - '0');
+            kbd_set_layout(idx);
+            log_printf("layout: %s\n", kbd_layout_label(idx));
+        } else {
+            log_printf("active layout: %s (0-7 to switch)\n", kbd_layout_label(kbd_get_layout()));
+        }
+    }
+    else if (streq(a,"reboot")) { log_write("Rebooting...\n"); acpi_reboot(); }
+    else if (streq(a,"shutdown")||streq(a,"poweroff")) { log_write("Shutting down...\n"); acpi_shutdown(); }
+    else if (streq(a,"clear")) { console_buf_clear(); console_clear(); }
     else if (streq(a,"exec")) { if(*p1){ /* parse simple argv */ char *exec_argv[16]; int ai=0; const char *r=rest; char tmp[32]; /* first token already p1; parse rest */ exec_argv[ai++]=r1; { char skip[32]; next_arg(&r,skip,32); } while(ai<15){ next_arg(&r,tmp,32); if(!*tmp) break; char *arg=(char*)kmalloc(32); if(!arg) break; int k=0; while(tmp[k]&&k<31){arg[k]=tmp[k];k++;} arg[k]=0; exec_argv[ai++]=arg; } exec_argv[ai]=0; int rc=proc_exec(r1,exec_argv,NULL); for(int k=1;k<ai;k++) kfree(exec_argv[k]); log_printf("[exec] rc=%d\n", rc); } else log_write("usage: exec /bin/hello\n"); }
-    else if (streq(a,"version")) { log_write("QNU Kernel 0.1\n"); }
+    else if (streq(a,"version")) { log_write("QNU Kernel 0.2\n"); }
     else if (len>0) { log_printf("sh: command not found: %s\n", a); }
 }
 

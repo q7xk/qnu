@@ -1,4 +1,4 @@
-// kernel/rust/src/rtc.rs: real-time clock access (cmos_read, cmos_updating, bcd_to_bin).
+// kernel/rust/src/rtc.rs: real-time clock access with timezone and manual adjustment offsets.
 const CMOS_ADDR: u16 = 0x70;
 const CMOS_DATA: u16 = 0x71;
 
@@ -22,6 +22,8 @@ static mut BOOT_RTC_TIME: RtcTime = RtcTime {
     second: 0,
 };
 static mut BOOT_EPOCH: i64 = 1766000000;
+static mut TZ_OFFSET_MIN: i32 = 0; // UTC by default
+static mut MANUAL_OFFSET_SEC: i64 = 0;
 
 extern "C" {
     fn log_printf(fmt: *const u8, ...);
@@ -43,12 +45,71 @@ unsafe fn bcd_to_bin(bcd: u8) -> u8 {
     (((bcd >> 4) * 10) + (bcd & 0x0F)) as u8
 }
 
+fn is_leap(y: i32) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+fn days_in_month(y: i32, m: i32) -> i32 {
+    const MDAYS: [i32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if m == 2 && is_leap(y) {
+        29
+    } else if (1..=12).contains(&m) {
+        MDAYS[(m - 1) as usize]
+    } else {
+        30
+    }
+}
+
+fn epoch_to_rtc(mut epoch: i64) -> RtcTime {
+    if epoch < 0 {
+        epoch = 0;
+    }
+    let sec = (epoch % 60) as u8;
+    epoch /= 60;
+    let min = (epoch % 60) as u8;
+    epoch /= 60;
+    let hour = (epoch % 24) as u8;
+    let mut days = epoch / 24;
+
+    let mut year: i32 = 1970;
+    loop {
+        let dy = if is_leap(year) { 366 } else { 365 };
+        if days >= dy {
+            days -= dy;
+            year += 1;
+        } else {
+            break;
+        }
+    }
+    let mut month: i32 = 1;
+    while month <= 12 {
+        let dm = days_in_month(year, month) as i64;
+        if days >= dm {
+            days -= dm;
+            month += 1;
+        } else {
+            break;
+        }
+    }
+    RtcTime {
+        year: year as u16,
+        month: month as u8,
+        day: (days + 1) as u8,
+        hour,
+        minute: min,
+        second: sec,
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn rtc_read_time(out: *mut RtcTime) {
     if out.is_null() {
         return;
     }
-    while cmos_updating() {}
+    let mut guard: u32 = 0;
+    while cmos_updating() && guard < 100000 {
+        guard += 1;
+    }
 
     let mut sec = cmos_read(0x00);
     let mut min = cmos_read(0x02);
@@ -79,10 +140,6 @@ pub unsafe extern "C" fn rtc_read_time(out: *mut RtcTime) {
     (*out).second = sec;
 }
 
-unsafe fn is_leap(y: u16) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
-}
-
 #[no_mangle]
 pub unsafe extern "C" fn rtc_unix_epoch() -> i64 {
     let mut t: RtcTime = core::mem::zeroed();
@@ -91,23 +148,45 @@ pub unsafe extern "C" fn rtc_unix_epoch() -> i64 {
         return BOOT_EPOCH;
     }
 
-    const MDAYS: [u16; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let mut days: i64 = 0;
-    let mut y: u16 = 1970;
-    while y < t.year {
+    let mut y: i32 = 1970;
+    while y < t.year as i32 {
         days += if is_leap(y) { 366 } else { 365 };
         y += 1;
     }
-    let mut m: u8 = 1;
-    while m < t.month {
-        days += MDAYS[(m - 1) as usize] as i64;
-        if m == 2 && is_leap(t.year) {
-            days += 1;
-        }
+    let mut m: i32 = 1;
+    while m < t.month as i32 {
+        days += days_in_month(t.year as i32, m) as i64;
         m += 1;
     }
     days += (t.day - 1) as i64;
     days * 86400 + t.hour as i64 * 3600 + t.minute as i64 * 60 + t.second as i64
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rtc_get_display_time(out: *mut RtcTime) {
+    if out.is_null() {
+        return;
+    }
+    let epoch = rtc_unix_epoch() + (TZ_OFFSET_MIN as i64) * 60 + MANUAL_OFFSET_SEC;
+    *out = epoch_to_rtc(epoch);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rtc_set_tz_offset(minutes: i32) {
+    if (-720..=840).contains(&minutes) {
+        TZ_OFFSET_MIN = minutes;
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rtc_get_tz_offset() -> i32 {
+    TZ_OFFSET_MIN
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rtc_adjust_seconds(delta: i64) {
+    MANUAL_OFFSET_SEC = MANUAL_OFFSET_SEC.saturating_add(delta);
 }
 
 #[no_mangle]

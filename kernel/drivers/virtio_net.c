@@ -76,6 +76,7 @@ static int virtio_net_send(net_dev_t *dev, const void *frame, u16 len) {
 
 static void virtio_net_poll(net_dev_t *dev) {
     (void)dev;
+    (void)tx_used;
 }
 
 void virtio_net_init(void) {

@@ -69,6 +69,7 @@ pub mod usb_hid;
 pub mod vfs;
 pub mod virtio_blk;
 pub mod watchdog;
+pub mod tables;
 
 use core::panic::PanicInfo;
 
@@ -82,6 +83,7 @@ pub extern "C" fn rust_kernel_init() {
     unsafe {
         log_write(msg.as_ptr());
         crate::timer::timer_init();
+        crate::tables::tables_init();
     }
 }
 
@@ -142,19 +144,10 @@ pub unsafe extern "C" fn strlen(s: *const u8) -> usize {
 /* ---- extra Rust kernel service: CRC32 for VFS ---- */
 #[no_mangle]
 pub unsafe extern "C" fn rust_crc32(data: *const u8, len: u64) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    let mut i: u64 = 0;
-    while i < len {
-        crc ^= core::ptr::read_volatile(data.add(i as usize)) as u32;
-        let mut j = 0;
-        while j < 8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB88320u32 & mask);
-            j += 1;
-        }
-        i += 1;
+    if data.is_null() || len == 0 {
+        return 0;
     }
-    !crc
+    crate::tables::crc32_ieee(core::slice::from_raw_parts(data, len as usize))
 }
 
 /* ---- HAL (replaces kernel/hal/hal.c) ---- */

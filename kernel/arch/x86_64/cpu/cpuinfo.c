@@ -26,3 +26,4 @@ void cpu_info_dump(void) {
 }
 
 bool cpu_has_apic(void) { return has_apic; }
+const char *cpu_get_vendor(void) { return vendor[0] ? vendor : "x86_64"; }

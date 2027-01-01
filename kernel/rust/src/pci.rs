@@ -68,6 +68,12 @@ unsafe fn check_func(bus: u8, dev: u8, func: u8) {
         class_id as u32,
         subclass as u32,
     );
+    let vend = (id & 0xFFFF) as u16;
+    let dev_id = ((id >> 16) & 0xFFFF) as u16;
+    let name = crate::tables::pci_device_name(vend, dev_id);
+    if name.len() > 1 {
+        log_printf(b"     %s\n\0".as_ptr(), name.as_ptr());
+    }
     COUNT += 1;
 }
 
@@ -204,4 +210,48 @@ pub unsafe extern "C" fn pci_write32(bus: u8, dev: u8, func: u8, off: u8, val: u
         | ((off as u32) & 0xFC);
     outl(0xCF8, addr);
     outl(0xCFC, val);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pci_dev_count() -> i32 {
+    COUNT
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pci_has_ethernet() -> bool {
+    let mut i = 0i32;
+    while i < COUNT && i < 128 {
+        let d = DEVS[i as usize];
+        if d.cls == 0x02 && d.sub == 0x00 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pci_has_wifi() -> bool {
+    let mut i = 0i32;
+    while i < COUNT && i < 128 {
+        let d = DEVS[i as usize];
+        if d.cls == 0x02 && d.sub == 0x80 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pci_has_bluetooth() -> bool {
+    let mut i = 0i32;
+    while i < COUNT && i < 128 {
+        let d = DEVS[i as usize];
+        if d.cls == 0x0D && d.sub == 0x11 {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }

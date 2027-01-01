@@ -204,5 +204,12 @@ pub unsafe extern "C" fn selftest_run_all() -> i32 {
         log_write(b"[TEST] devfs: PASS\n\0".as_ptr());
     }
 
+    if !crate::tables::verify_kat() {
+        log_write(b"[TEST] tables_kat: FAIL\n\0".as_ptr());
+        fails += 1;
+    } else {
+        log_write(b"[TEST] tables_kat: PASS\n\0".as_ptr());
+    }
+
     fails
 }

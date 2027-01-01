@@ -17,6 +17,7 @@ IMG := $(BUILD_DIR)/$(NAME).img
 CC := clang
 LD := ld.lld
 RUSTC := rustc
+RUSTFLAGS ?=
 ZIG ?= $(shell command -v zig 2>/dev/null || echo zig)
 NASM ?= $(shell command -v nasm 2>/dev/null || echo /tmp/opencode/qnu-tools/extract_nasm/usr/bin/nasm)
 
@@ -101,7 +102,7 @@ CFLAGS := -std=c11 -ffreestanding -fno-stack-protector -fno-pic -Wall -Wextra -O
 
 # Common C and Zig sources, exclude other arch dirs
 ifeq ($(ARCH),x86_64)
-  COMMON_C_SRCS := $(shell find kernel/core kernel/mm kernel/sched kernel/drivers kernel/hal -name '*.c')
+  COMMON_C_SRCS := $(shell find kernel/core kernel/mm kernel/sched kernel/drivers kernel/gui -name '*.c' 2>/dev/null)
   COMMON_ZIG_SRCS := $(shell find kernel/core kernel/mm -name '*.zig')
   C_SRCS := $(COMMON_C_SRCS) $(ARCH_C_SRCS)
 else
@@ -134,7 +135,8 @@ RUST_SRCS := $(shell find kernel/rust/src -name '*.rs')
 
 $(RUST_LIB): $(RUST_SRCS) | dirs
 	@mkdir -p $(dir $@)
-	@if $(RUSTC) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@; then \
+	@rm -f $@
+	@if $(RUSTC) $(RUSTFLAGS) --target $(TARGET_RUST) -C opt-level=2 -C panic=abort --crate-type staticlib kernel/rust/src/lib.rs -o $@; then \
 		echo "[rust] built for $(TARGET_RUST)"; \
 	else \
 		echo "[rust] target $(TARGET_RUST) unavailable or build failed, creating empty stub"; \

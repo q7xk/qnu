@@ -7,7 +7,7 @@ QNU is a modular monolithic kernel for `x86_64`. Core subsystems are written in 
 | Language | Responsibility | Key locations |
 | --- | --- | --- |
 | C11 | Kernel init, PMM/VMM/heap, scheduler, processes, syscalls, ELF, shell, TTY, signals, ACPI/PCI, C-side drivers | `kernel/core/`, `kernel/mm/`, `kernel/sched/`, `kernel/drivers/` |
-| Rust `no_std` | Block layer + cache, MBR/GPT, FAT32, initramfs, RAMFS VFS, mount manager, AHCI/NVMe/virtio-blk/ramdisk, CRC32, HAL helpers | `kernel/rust/src/` |
+| Rust `no_std` | Block layer + cache, MBR/GPT, FAT32, initramfs, RAMFS VFS, mount manager, AHCI/NVMe/virtio-blk/ramdisk, CRC32, HAL helpers, kernel reference tables | `kernel/rust/src/` |
 | Zig freestanding | Boot entry, GDT/TSS flush, context switch, ISR/IRQ stubs, syscall entry, userland start | `kernel/arch/x86_64/`, `kernel/zig/src/`, `user/lib/start.zig` |
 
 Rust exports `#[no_mangle] extern "C"` functions declared in the C headers; C calls them directly after linking the Rust `staticlib`. Zig objects are linked directly and export naked functions with the C ABI.

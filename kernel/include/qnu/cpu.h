@@ -5,4 +5,5 @@
 void cpu_info_init(void);
 void cpu_info_dump(void);
 bool cpu_has_apic(void);
+const char *cpu_get_vendor(void);
 #endif

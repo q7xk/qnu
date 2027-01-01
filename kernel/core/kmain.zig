@@ -1,6 +1,5 @@
-// kernel/core/kmain.zig: Zig kernel entry point and init sequence (kmain).
+// kernel/core/kmain.zig: Zig kernel entry point and init sequence with Plymouth splash & Recovery UI.
 const VFS_FILE: u32 = 1;
-const VFS_DIR: u32 = 2;
 const VFS_DEV: u32 = 16;
 
 const QnuBootInfo = extern struct {
@@ -38,6 +37,13 @@ extern fn log_write(s: [*:0]const u8) callconv(.c) void;
 extern fn log_ok(msg: [*:0]const u8) callconv(.c) void;
 extern fn console_init(fb_addr: ?*anyopaque, width: u32, height: u32, pitch: u32, bpp: u32) callconv(.c) void;
 
+extern fn gfx_init() callconv(.c) void;
+extern fn plymouth_init() callconv(.c) void;
+extern fn plymouth_update(percent: u32, status: [*:0]const u8) callconv(.c) void;
+extern fn plymouth_finish() callconv(.c) void;
+extern fn gui_init() callconv(.c) void;
+extern fn gui_tick() callconv(.c) void;
+
 extern fn arch_cpu_init() callconv(.c) void;
 extern fn interrupts_init() callconv(.c) void;
 extern fn pit_init(hz: u32) callconv(.c) void;
@@ -56,6 +62,7 @@ extern fn heap_init() callconv(.c) void;
 
 extern fn cpu_info_init() callconv(.c) void;
 extern fn acpi_init() callconv(.c) void;
+extern fn acpi_pm_init() callconv(.c) void;
 extern fn lapic_init() callconv(.c) void;
 extern fn lapic_timer_init(hz: u32) callconv(.c) void;
 extern fn ioapic_init() callconv(.c) void;
@@ -99,7 +106,6 @@ extern fn shell_poll() callconv(.c) void;
 
 fn kernelIdle(arg: ?*anyopaque) callconv(.c) void {
     _ = arg;
-    // Kernel task that runs whenever no user process is scheduled.
     var last_sec: u64 = 0;
     while (true) {
         const sec = pit_get_ticks() / 100;
@@ -108,6 +114,7 @@ fn kernelIdle(arg: ?*anyopaque) callconv(.c) void {
             procfs_refresh();
         }
         shell_poll();
+        gui_tick();
         asm volatile ("hlt");
     }
 }
@@ -127,8 +134,6 @@ pub export fn kmain() callconv(.c) noreturn {
 
     arch_cpu_init();
     log_write("[C] Core initialized\n");
-
-    // ASM CPU environment is set up during boot; confirm.
     log_write("[ASM] CPU environment initialized\n");
 
     rust_kernel_init();
@@ -139,13 +144,23 @@ pub export fn kmain() callconv(.c) noreturn {
     heap_init();
     log_ok("Memory manager initialized");
 
+    // Initialize double-buffered compositor and launch Plymouth boot splash.
+    gfx_init();
+    plymouth_init();
+    plymouth_update(15, "Detecting CPU and ACPI firmware...");
+
     cpu_info_init();
     acpi_init();
+    acpi_pm_init();
     lapic_init();
     ioapic_init();
+    plymouth_update(35, "Enumerating PCI devices...");
+
     pci_init();
     smp_init();
     modules_init();
+    plymouth_update(50, "Initializing storage controllers...");
+
     blk_init();
     ramdisk_init();
     virtio_blk_init();
@@ -153,6 +168,7 @@ pub export fn kmain() callconv(.c) noreturn {
     nvme_init();
     disk_init();
     usb_init();
+    plymouth_update(68, "Mounting virtual filesystem...");
 
     vfs_init();
     _ = vfs_mkdir("/home");
@@ -174,6 +190,7 @@ pub export fn kmain() callconv(.c) noreturn {
     rtc_init();
     random_init();
     procfs_init();
+    plymouth_update(82, "Starting processes & interrupts...");
 
     proc_init();
     syscall_init();
@@ -189,18 +206,18 @@ pub export fn kmain() callconv(.c) noreturn {
     keyboard_init();
     mouse_init();
     log_ok("Timer initialized");
+    plymouth_update(94, "Launching QNU Recovery UI...");
 
     sched_init();
     _ = sched_create_kernel_thread("idle", &kernelIdle, null);
 
     log_write("\nQNU: Kernel initialized successfully.\n");
 
-    shell_init();
     hal_irq_enable();
     lapic_timer_init(100);
-    // PIT IRQ0 remains the scheduler tick source: it is routed through the
-    // IOAPIC and acknowledged in irq_handler. LAPIC timer stays available.
-    // The 8259 PIC is left enabled so the PIT tick keeps reaching the CPU.
+    shell_init();
+    plymouth_finish();
+    gui_init();
 
     // Hands control to the scheduler; never returns.
     sched_start();
