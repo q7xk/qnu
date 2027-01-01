@@ -66,6 +66,31 @@ void gui_draw_icon_terminal(i32 x, i32 y, i32 size) {
     gfx_fill_rounded_rect(px + 15, py + 5, size / 3 - 4, 4, 2, 0xFFEAF2FFu);
 }
 
+void gui_draw_icon_editor(i32 x, i32 y, i32 size) {
+    i32 r = size / 4;
+    gfx_fill_rounded_gradient_v(x, y, size, size, r, 0xFF3A3F62u, 0xFF1B1D2Bu);
+    gfx_stroke_rounded_rect(x, y, size, size, r, 0x55FFFFFFu);
+    // Editor page with folded corner
+    i32 pad = size / 5;
+    i32 pw = size - pad * 2;
+    i32 ph = size - pad * 2;
+    gfx_fill_rounded_rect(x + pad, y + pad, pw, ph, 4, 0xFFF4F7FDu);
+    gfx_fill_rect((u32)(x + pad + pw - 9), (u32)(y + pad), 9, 9, 0xFFC9D2E8u);
+    // "< >" code brackets
+    i32 cy = y + size / 2 + 1;
+    i32 lx = x + pad + 7;
+    i32 rx = x + size - pad - 7;
+    draw_thick_line(lx + 5, cy - 7, lx, cy, 2, 0xFF6366F1u);
+    draw_thick_line(lx, cy, lx + 5, cy + 7, 2, 0xFF6366F1u);
+    draw_thick_line(rx - 5, cy - 7, rx, cy, 2, 0xFF6366F1u);
+    draw_thick_line(rx, cy, rx - 5, cy + 7, 2, 0xFF6366F1u);
+    // Syntax-colored lines between brackets
+    i32 mx = x + size / 2;
+    gfx_fill_rounded_rect(mx - 8, cy - 8, 16, 3, 1, 0xFFA78BFAu);
+    gfx_fill_rounded_rect(mx - 10, cy - 1, 20, 3, 1, 0xFF34D399u);
+    gfx_fill_rounded_rect(mx - 6, cy + 6, 12, 3, 1, 0xFFFBBF24u);
+}
+
 void gui_draw_icon_docs(i32 x, i32 y, i32 size) {
     i32 r = size / 4;
     gfx_fill_rounded_gradient_v(x, y, size, size, r, 0xFF5DA8FFu, 0xFF2464D9u);
