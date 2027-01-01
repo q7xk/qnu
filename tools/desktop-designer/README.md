@@ -5,8 +5,15 @@ QNU'yu açmadan / boot etmeden masaüstünü bu makinede tasarla ve gerçek QNU 
 ## Başlatma
 
 ```bash
+cd /home/q7xk/Projeler/qnu
 node tools/desktop-designer/server.js
 # tarayıcıda: http://127.0.0.1:4173
+```
+
+Hangi dizinde olursan ol çalıştırmak istersen:
+
+```bash
+~/.local/bin/qnu-designer
 ```
 
 Sunucu bağımlılık gerektirmez (yalnızca Node.js). `index.html` tek başına açılırsa canlı önizleme ve C token çıktısı çalışır; kaynak dosya düzenleme ve "QNU'ya uygula" için sunucu gerekir.
