@@ -4,7 +4,6 @@
 //   Accent 1:     #A5B4FC   Accent 2:     #A78BFA
 //   Text Main:    #F3F4F6   Text Muted:   #9296A3
 #include <qnu/gui.h>
-#include <qnu/gui_editor.h>
 #include <qnu/gfx.h>
 #include <qnu/console.h>
 #include <qnu/rtc.h>
@@ -49,8 +48,7 @@ typedef enum {
     VIEW_WELCOME  = 0,
     VIEW_SETTINGS = 1,
     VIEW_DOCS     = 2,
-    VIEW_TERMINAL = 3,
-    VIEW_EDITOR   = 4
+    VIEW_TERMINAL = 3
 } ui_view_t;
 
 typedef enum { POP_NONE = 0, POP_NET = 1, POP_BT = 2 } ui_popover_t;
@@ -118,7 +116,7 @@ static const i32 PANEL_H = 34;
 static ui_view_t view = VIEW_WELCOME;
 static i32 view_anim = 1000;
 static i32 enter_anim = 0;
-static i32 card_hover[4] = {0, 0, 0, 0};
+static i32 card_hover[3] = {0, 0, 0};
 
 static bool launcher_open = false;
 static char launcher_q[32];
@@ -164,7 +162,7 @@ static bool needs_redraw = true;
 
 /* Cached hit rects */
 static rect_t r_p_launcher, r_p_date, r_p_net, r_p_bt, r_p_restart, r_p_power;
-static rect_t r_cards[4];
+static rect_t r_cards[3];
 static rect_t r_win_back;
 static rect_t r_term_add_tab;
 static rect_t r_term_tab[4];
@@ -186,7 +184,6 @@ static const char *SET_NAMES[10] = {
 /* ---- Launcher Catalog ---- */
 typedef struct { const char *name; const char *cat; i32 kind; i32 arg; } launch_item_t;
 static const launch_item_t LAUNCH_ITEMS[] = {
-    { "Editor",            "Applications", 0, VIEW_EDITOR },
     { "Terminal",          "Applications", 0, VIEW_TERMINAL },
     { "Documentation",     "Applications", 0, VIEW_DOCS },
     { "Settings",          "Applications", 0, VIEW_SETTINGS },
@@ -331,8 +328,7 @@ static void draw_panel(void) {
     // Active app indicator
     const char *app_name = (view == VIEW_SETTINGS) ? "Settings" :
                            (view == VIEW_DOCS) ? "Documentation" :
-                           (view == VIEW_TERMINAL) ? "Terminal" :
-                           (view == VIEW_EDITOR) ? "Editor" : "Home";
+                           (view == VIEW_TERMINAL) ? "Terminal" : "Home";
     gui_draw_text(146, 9, app_name, C_MUTED, 1);
 
     // Right: Clock, Network, Bluetooth, Restart, Power
@@ -373,19 +369,17 @@ static void draw_welcome(void) {
     gui_draw_text_center(cx, top_y + 46, "Welcome to QNU.", C_TEXT, 2);
     gui_draw_text_center(cx, top_y + 84, "A different foundation. A new computing experience.", C_MUTED, 1);
 
-    // 4 destinations: Settings, Documentation, Terminal, Editor
-    i32 gap = 18;
-    i32 cw = ((i32)sw - 80 - gap * 3) / 4;
-    if (cw > 232) cw = 232;
-    if (cw < 148) cw = 148;
+    // 3 destinations: Settings, Documentation, Terminal
+    i32 cw = (i32)sw > 900 ? 232 : 196;
     i32 ch = 156;
-    i32 sx = cx - (cw * 4 + gap * 3) / 2;
+    i32 gap = 22;
+    i32 sx = cx - (cw * 3 + gap * 2) / 2;
     i32 by = top_y + 138;
 
-    const char *titles[4] = { "Settings", "Documentation", "Terminal", "Editor" };
-    const char *descs[4]  = { "System & prefs", "Manual & arch", "Native shell", "Code & files" };
+    const char *titles[3] = { "Settings", "Documentation", "Terminal" };
+    const char *descs[3]  = { "System & preferences", "Manual & architecture", "Native shell & tabs" };
 
-    for (i32 i = 0; i < 4; i++) {
+    for (i32 i = 0; i < 3; i++) {
         i32 lift = (card_hover[i] * 5) / 1000;
         i32 x = sx + i * (cw + gap);
         i32 y = by - lift;
@@ -403,8 +397,7 @@ static void draw_welcome(void) {
         i32 ix = x + 20, iy = y + 20;
         if (i == 0) gui_draw_icon_settings(ix, iy, 44);
         else if (i == 1) gui_draw_icon_docs(ix, iy, 44);
-        else if (i == 2) gui_draw_icon_terminal(ix, iy, 44);
-        else gui_draw_icon_editor(ix, iy, 44);
+        else gui_draw_icon_terminal(ix, iy, 44);
 
         gui_draw_text(x + 20, y + 86, titles[i], C_TEXT, 1);
         gui_draw_text(x + 20, y + 108, descs[i], C_MUTED, 1);
@@ -416,7 +409,7 @@ static void draw_welcome(void) {
     }
 
     // Minimalist bottom shortcut bar
-    const char *hint = "Tab  Launcher     1-4  Destinations     Esc  Back";
+    const char *hint = "Tab  Launcher     1-3  Destinations     Esc  Back";
     i32 hw = gui_text_width(hint, 1) + 28;
     gfx_fill_rounded_rect(cx - hw / 2, (i32)sh - 44, hw, 26, 8, C_BG_SEC);
     gfx_stroke_rounded_rect(cx - hw / 2, (i32)sh - 44, hw, 26, 8, C_BORDER);
@@ -910,10 +903,9 @@ static void handle_keys(void) {
             }
             continue;
         }
-        if (k == '\t' && view != VIEW_TERMINAL && view != VIEW_EDITOR) {
+        if (k == '\t' && view != VIEW_TERMINAL) {
             launcher_open = true; launcher_sel = 0; launcher_q_len = 0; launcher_q[0] = 0; continue;
         }
-        if (k == 27 && view == VIEW_EDITOR && gui_editor_key(k)) continue;
         if (k == 27) {
             if (popover != POP_NONE) popover = POP_NONE;
             else if (view != VIEW_WELCOME) switch_view(VIEW_WELCOME);
@@ -923,7 +915,6 @@ static void handle_keys(void) {
             if (k == '1') switch_view(VIEW_SETTINGS);
             else if (k == '2') switch_view(VIEW_DOCS);
             else if (k == '3') switch_view(VIEW_TERMINAL);
-            else if (k == '4') switch_view(VIEW_EDITOR);
         } else if (view == VIEW_TERMINAL) {
             if (k == QNU_KEY_UP) term_scroll += 3;
             else if (k == QNU_KEY_DOWN) term_scroll -= 3;
@@ -935,8 +926,6 @@ static void handle_keys(void) {
             else if (k == QNU_KEY_DOWN) doc_scroll_target += 22;
             else if (k == QNU_KEY_PGUP) doc_scroll_target -= 160;
             else if (k == QNU_KEY_PGDN) doc_scroll_target += 160;
-        } else if (view == VIEW_EDITOR) {
-            if (!gui_editor_key(k)) switch_view(VIEW_WELCOME);
         } else if (view == VIEW_SETTINGS) {
             if (k == QNU_KEY_UP && set_tab > 0) set_tab--;
             else if (k == QNU_KEY_DOWN && set_tab < 9) set_tab++;
@@ -972,7 +961,6 @@ static void handle_clicks(void) {
         if (pt_in(r_cards[0], mx, my)) switch_view(VIEW_SETTINGS);
         else if (pt_in(r_cards[1], mx, my)) switch_view(VIEW_DOCS);
         else if (pt_in(r_cards[2], mx, my)) switch_view(VIEW_TERMINAL);
-        else if (pt_in(r_cards[3], mx, my)) switch_view(VIEW_EDITOR);
     }
 }
 
@@ -989,7 +977,6 @@ void gui_init(void) {
     wallpaper_dirty = true;
     last_tick = pit_get_ticks();
     last_con_ver = console_buf_get_version();
-    gui_editor_init();
     needs_redraw = true;
 }
 
@@ -1023,12 +1010,12 @@ void gui_tick(void) {
     if (cv != last_con_ver) { last_con_ver = cv; if (view == VIEW_TERMINAL) needs_redraw = true; }
     u32 sec = (u32)(now / 100);
     if (sec != last_sec) { last_sec = sec; needs_redraw = true; }
-    if ((view == VIEW_TERMINAL || view == VIEW_EDITOR) && ((now % 35) < 2)) needs_redraw = true;
+    if (view == VIEW_TERMINAL && ((now % 35) < 2)) needs_redraw = true;
 
     i32 step = animations_on ? (dt * 75) : 1000;
     if (enter_anim < 1000) { enter_anim = step_toward(enter_anim, 1000, animations_on ? dt * 50 : 1000); needs_redraw = true; }
     if (view_anim < 1000)  { view_anim  = step_toward(view_anim, 1000, step); needs_redraw = true; }
-    for (i32 i = 0; i < 4; i++) {
+    for (i32 i = 0; i < 3; i++) {
         i32 tgt = (view == VIEW_WELCOME && !launcher_open && modal == MODAL_NONE && pt_in(r_cards[i], mx, my)) ? 1000 : 0;
         if (card_hover[i] != tgt) { card_hover[i] = step_toward(card_hover[i], tgt, animations_on ? dt * 120 : 1000); needs_redraw = true; }
     }
@@ -1054,18 +1041,6 @@ void gui_tick(void) {
         if (view == VIEW_TERMINAL) draw_terminal(win);
         else if (view == VIEW_DOCS) draw_docs(win);
         else if (view == VIEW_SETTINGS) draw_settings(win);
-        else if (view == VIEW_EDITOR) {
-            gui_editor_ctx_t ectx = {
-                .bg = C_BG, .bg_sec = C_BG_SEC, .elev = C_ELEV, .elev_hov = C_ELEV_HOV,
-                .border = C_BORDER, .border_hi = C_BORDER_HI, .text = C_TEXT, .muted = C_MUTED,
-                .accent = accent_color, .accent2 = C_ACC_VIO, .accent_soft = accent_soft,
-                .ok = C_OK, .warn = C_WARN, .err = C_ERR,
-                .mx = mx, .my = my, .sw = (i32)sw, .sh = (i32)sh,
-                .left_down = left_down, .left_pressed = left_pressed, .left_released = left_released
-            };
-            gui_editor_render(win.x, win.y, win.w, win.h, &ectx);
-            draw_back_btn(win);
-        }
     }
     draw_popover();
     draw_launcher();

@@ -2,7 +2,6 @@
 use crate::abi::inb;
 
 static mut SHIFT: bool = false;
-static mut CTRL: bool = false;
 static mut CAPS: bool = false;
 static mut EXT: bool = false;
 static mut GUI_CAPTURE: bool = false;
@@ -231,20 +230,12 @@ unsafe fn handle_scancode(sc: u8) {
         EXT = false;
         return;
     }
-    if sc == 0x1D {
-        CTRL = true;
-        EXT = false;
-        return;
-    }
     if sc == 0x3A {
         CAPS = !CAPS;
         EXT = false;
         return;
     }
     if (sc & 0x80) != 0 {
-        if sc == 0x9D {
-            CTRL = false;
-        }
         EXT = false;
         return;
     }
@@ -275,14 +266,7 @@ unsafe fn handle_scancode(sc: u8) {
     }
     if c != 0 {
         if GUI_CAPTURE {
-            /* Ctrl+letter yields ASCII control codes (Ctrl+S = 0x13, Ctrl+O = 0x0F, ...). */
-            let key = if CTRL && ((c >= b'a' as u16 && c <= b'z' as u16) ||
-                                  (c >= b'A' as u16 && c <= b'Z' as u16)) {
-                (c & 0x1F) as u32
-            } else {
-                c as u32
-            };
-            push_key(key);
+            push_key(c as u32);
         } else if c < 128 {
             shell_input_char(c as u8 as i8);
         }
@@ -311,7 +295,6 @@ pub unsafe extern "C" fn keyboard_irq() {
 #[no_mangle]
 pub unsafe extern "C" fn keyboard_init() {
     SHIFT = false;
-    CTRL = false;
     CAPS = false;
     EXT = false;
     Q_HEAD = 0;

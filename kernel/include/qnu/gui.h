@@ -25,7 +25,6 @@ void gui_draw_codepoint_buf(i32 x, i32 y, const u32 *cps, i32 count, u32 argb, i
 /* ---- Crisp Procedural Icons ---- */
 void gui_draw_qnu_logo(i32 cx, i32 cy, i32 radius, u32 accent, u32 bg_cutout);
 void gui_draw_icon_terminal(i32 x, i32 y, i32 size);
-void gui_draw_icon_editor(i32 x, i32 y, i32 size);
 void gui_draw_icon_docs(i32 x, i32 y, i32 size);
 void gui_draw_icon_settings(i32 x, i32 y, i32 size);
 void gui_draw_icon_back(i32 cx, i32 cy, u32 argb);
