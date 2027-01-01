@@ -126,6 +126,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.on('error', err => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${PORT} zaten kullanılıyor. Muhtemelen tasarımcı çalışıyor: http://127.0.0.1:${PORT}`);
+    console.error(`Farklı port için: PORT=4174 node tools/desktop-designer/server.js`);
+    process.exit(0);
+  }
+  console.error(err.message);
+  process.exit(1);
+});
+
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`QNU Desktop Designer: http://127.0.0.1:${PORT}`);
 });
