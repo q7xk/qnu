@@ -15,6 +15,7 @@
 #include <qnu/mm.h>
 #include <qnu/cpu.h>
 #include <qnu/shell.h>
+#include <qnu/gui_terra.h>
 
 /* ---- QNU Palette Constants ---- */
 #define C_BG        0xFF101114u
@@ -202,57 +203,12 @@ static const launch_item_t LAUNCH_ITEMS[] = {
 };
 #define LAUNCH_COUNT (i32)(sizeof(LAUNCH_ITEMS)/sizeof(LAUNCH_ITEMS[0]))
 
-/* ---- Wallpaper (smooth #101114 with subtle QNU dot-grid & restrained glow) ---- */
-static u32 blend_rgb(u32 dst, u32 src, u32 a) {
-    if (a == 0) return dst;
-    if (a >= 255) return src & 0x00FFFFFFu;
-    u32 inv = 255u - a;
-    u32 rb = (((src & 0x00FF00FFu) * a) + ((dst & 0x00FF00FFu) * inv) + 0x00800080u) >> 8;
-    u32 g  = ((((src >> 8) & 0xFFu) * a) + (((dst >> 8) & 0xFFu) * inv) + 0x80u) >> 8;
-    return (rb & 0x00FF00FFu) | ((g & 0xFFu) << 8);
-}
-
+/* ---- Terra wallpaper (generated in Zig, see kernel/zig/src/terra.zig) ---- */
 static void rebuild_wallpaper(void) {
     gfx_fb_t *fb = gfx_get_fb();
     u32 *buf = gfx_get_back();
     if (!fb || !buf || sw == 0 || sh == 0) return;
-
-    u32 stride = fb->pitch / 4;
-    i32 ga_x = (i32)(sw * 50 / 100), ga_y = (i32)(sh * 18 / 100);
-    i32 gb_x = (i32)(sw * 82 / 100), gb_y = (i32)(sh * 82 / 100);
-    i64 gr = (i64)(sw * 46 / 100);
-    i64 gr2 = gr * gr; if (gr2 < 1) gr2 = 1;
-    u32 a1 = accent_color & 0x00FFFFFFu;
-    u32 a2 = C_ACC_VIO & 0x00FFFFFFu;
-
-    for (u32 y = 0; y < sh; y++) {
-        u32 base = 0x101114u;
-        i64 dya = (i64)y - ga_y, dyb = (i64)y - gb_y;
-        i64 dya2 = dya * dya, dyb2 = dyb * dyb;
-        u32 *row = buf + (y * stride);
-        bool dot_y = (y >= 48) && ((y % 48) == 0);
-        for (u32 x = 0; x < sw; x++) {
-            u32 col = base;
-            i64 dxa = (i64)x - ga_x;
-            i64 da2 = dxa * dxa + dya2;
-            if (da2 < gr2) {
-                u32 f = (u32)(((gr2 - da2) * 255) / gr2);
-                u32 a = (20u * f * f) / (255u * 255u);
-                if (a > 0) col = blend_rgb(col, a1, a);
-            }
-            i64 dxb = (i64)x - gb_x;
-            i64 db2 = dxb * dxb + dyb2;
-            if (db2 < gr2) {
-                u32 f = (u32)(((gr2 - db2) * 255) / gr2);
-                u32 a = (14u * f * f) / (255u * 255u);
-                if (a > 0) col = blend_rgb(col, a2, a);
-            }
-            if (dot_y && x >= 48 && ((x % 48) == 0)) {
-                col = blend_rgb(col, 0xA5B4FCu, 22);
-            }
-            row[x] = col;
-        }
-    }
+    terra_draw_wallpaper(buf, sw, sh, fb->pitch / 4);
     gfx_save_wallpaper();
     wallpaper_dirty = false;
 }
@@ -307,113 +263,25 @@ static void format_clock(char *out, i32 cap) {
     }
 }
 
+static terra_ctx_t terra_ctx(void) {
+    terra_ctx_t c;
+    c.mx = mx; c.my = my;
+    c.left_down = left_down; c.left_pressed = left_pressed; c.left_released = left_released;
+    c.show_desktop = (view == VIEW_WELCOME);
+    c.enter_anim = enter_anim;
+    c.active_app = (view == VIEW_SETTINGS) ? 1 : (view == VIEW_TERMINAL) ? 2 : (view == VIEW_DOCS) ? 3 : 0;
+    c.workspace = (view == VIEW_WELCOME) ? 0 : 1;
+    return c;
+}
+
 static void draw_panel(void) {
-    gfx_fill_rect_alpha(0, 0, (i32)sw, PANEL_H, 0xE6101114u);
-    gfx_fill_rect_alpha(0, PANEL_H - 1, (i32)sw, 1, C_BORDER);
-
-    // Left: QNU Launcher pill
-    r_p_launcher = (rect_t){ 10, 5, 70, PANEL_H - 10 };
-    bool lhov = pt_in(r_p_launcher, mx, my) || launcher_open;
-    gfx_fill_rounded_rect(r_p_launcher.x, r_p_launcher.y, r_p_launcher.w, r_p_launcher.h, 6,
-                          lhov ? accent_soft : C_ELEV);
-    if (lhov) gfx_stroke_rounded_rect(r_p_launcher.x, r_p_launcher.y, r_p_launcher.w, r_p_launcher.h, 6, C_BORDER_HI);
-    gfx_fill_circle(r_p_launcher.x + 14, r_p_launcher.y + 12, 4, accent_color);
-    gui_draw_text(r_p_launcher.x + 26, r_p_launcher.y + 4, "QNU", C_TEXT, 1);
-
-    // Workspace dots
-    gfx_fill_rounded_rect(90, 8, 44, PANEL_H - 16, 6, C_BG_SEC);
-    gfx_fill_rounded_rect(94, 12, 16, 10, 3, view == VIEW_WELCOME ? accent_color : C_ELEV);
-    gfx_fill_rounded_rect(114, 12, 16, 10, 3, view != VIEW_WELCOME ? accent_color : C_ELEV);
-
-    // Active app indicator
-    const char *app_name = (view == VIEW_SETTINGS) ? "Settings" :
-                           (view == VIEW_DOCS) ? "Documentation" :
-                           (view == VIEW_TERMINAL) ? "Terminal" : "Home";
-    gui_draw_text(146, 9, app_name, C_MUTED, 1);
-
-    // Right: Clock, Network, Bluetooth, Restart, Power
-    i32 rx = (i32)sw - 10;
-    r_p_power   = (rect_t){ rx - 28, 5, 28, PANEL_H - 10 }; rx -= 32;
-    r_p_restart = (rect_t){ rx - 28, 5, 28, PANEL_H - 10 }; rx -= 36;
-    r_p_bt      = (rect_t){ rx - 28, 5, 28, PANEL_H - 10 }; rx -= 32;
-    r_p_net     = (rect_t){ rx - 30, 5, 30, PANEL_H - 10 }; rx -= 38;
-
-    char cbuf[32]; format_clock(cbuf, 32);
-    i32 cw = gui_text_width(cbuf, 1) + 16;
-    r_p_date = (rect_t){ rx - cw, 5, cw, PANEL_H - 10 };
-    if (pt_in(r_p_date, mx, my)) gfx_fill_rounded_rect(r_p_date.x, r_p_date.y, r_p_date.w, r_p_date.h, 6, C_ELEV);
-    gui_draw_text(r_p_date.x + 8, r_p_date.y + 4, cbuf, C_TEXT, 1);
-
-    bool eth = pci_has_ethernet(), wifi = pci_has_wifi(), bt = pci_has_bluetooth();
-    if (pt_in(r_p_net, mx, my) || popover == POP_NET) gfx_fill_rounded_rect(r_p_net.x, r_p_net.y, r_p_net.w, r_p_net.h, 6, C_ELEV);
-    if (wifi || !eth) gui_draw_icon_wifi(r_p_net.x + 15, r_p_net.y + 13, wifi, C_TEXT);
-    else gui_draw_icon_ethernet(r_p_net.x + 15, r_p_net.y + 12, true, C_TEXT);
-
-    if (pt_in(r_p_bt, mx, my) || popover == POP_BT) gfx_fill_rounded_rect(r_p_bt.x, r_p_bt.y, r_p_bt.w, r_p_bt.h, 6, C_ELEV);
-    gui_draw_icon_bluetooth(r_p_bt.x + 14, r_p_bt.y + 12, bt, C_TEXT);
-
-    if (pt_in(r_p_restart, mx, my)) gfx_fill_rounded_rect(r_p_restart.x, r_p_restart.y, r_p_restart.w, r_p_restart.h, 6, 0x26FCD34Du);
-    gui_draw_icon_restart(r_p_restart.x + 14, r_p_restart.y + 12, pt_in(r_p_restart, mx, my) ? C_WARN : C_MUTED);
-
-    if (pt_in(r_p_power, mx, my)) gfx_fill_rounded_rect(r_p_power.x, r_p_power.y, r_p_power.w, r_p_power.h, 6, 0x26FCA5A5u);
-    gui_draw_icon_power(r_p_power.x + 14, r_p_power.y + 12, pt_in(r_p_power, mx, my) ? C_ERR : C_MUTED);
+    /* Legacy panel kept as no-op: Terra shell renders the top bar. */
 }
 
 /* ---- Welcome Screen ---- */
 static void draw_welcome(void) {
-    i32 cx = (i32)sw / 2;
-    i32 slide = (1000 - enter_anim) * 18 / 1000;
-    i32 top_y = (i32)(sh * 22 / 100) + slide;
-
-    gui_draw_qnu_logo(cx, top_y, 28, accent_color, C_BG);
-    gui_draw_text_center(cx, top_y + 46, "Welcome to QNU.", C_TEXT, 2);
-    gui_draw_text_center(cx, top_y + 84, "A different foundation. A new computing experience.", C_MUTED, 1);
-
-    // 3 destinations: Settings, Documentation, Terminal
-    i32 cw = (i32)sw > 900 ? 232 : 196;
-    i32 ch = 156;
-    i32 gap = 22;
-    i32 sx = cx - (cw * 3 + gap * 2) / 2;
-    i32 by = top_y + 138;
-
-    const char *titles[3] = { "Settings", "Documentation", "Terminal" };
-    const char *descs[3]  = { "System & preferences", "Manual & architecture", "Native shell & tabs" };
-
-    for (i32 i = 0; i < 3; i++) {
-        i32 lift = (card_hover[i] * 5) / 1000;
-        i32 x = sx + i * (cw + gap);
-        i32 y = by - lift;
-        r_cards[i] = (rect_t){ x, by, cw, ch };
-
-        gfx_fill_rounded_rect(x, y, cw, ch, 14, card_hover[i] > 150 ? C_ELEV : C_BG_SEC);
-        gfx_stroke_rounded_rect(x, y, cw, ch, 14, card_hover[i] > 150 ? C_BORDER_HI : C_BORDER);
-
-        // Top-right keycap badge
-        char kn[2] = { (char)('1' + i), 0 };
-        gfx_fill_rounded_rect(x + cw - 30, y + 12, 18, 18, 4, C_ELEV);
-        gui_draw_text_center(x + cw - 21, y + 13, kn, C_MUTED, 1);
-
-        // Minimal icon tile
-        i32 ix = x + 20, iy = y + 20;
-        if (i == 0) gui_draw_icon_settings(ix, iy, 44);
-        else if (i == 1) gui_draw_icon_docs(ix, iy, 44);
-        else gui_draw_icon_terminal(ix, iy, 44);
-
-        gui_draw_text(x + 20, y + 86, titles[i], C_TEXT, 1);
-        gui_draw_text(x + 20, y + 108, descs[i], C_MUTED, 1);
-
-        // Subtle accent underline on hover
-        if (card_hover[i] > 150) {
-            gfx_fill_rounded_rect(x + 20, y + ch - 14, 32, 2, 1, accent_color);
-        }
-    }
-
-    // Minimalist bottom shortcut bar
-    const char *hint = "Tab  Launcher     1-3  Destinations     Esc  Back";
-    i32 hw = gui_text_width(hint, 1) + 28;
-    gfx_fill_rounded_rect(cx - hw / 2, (i32)sh - 44, hw, 26, 8, C_BG_SEC);
-    gfx_stroke_rounded_rect(cx - hw / 2, (i32)sh - 44, hw, 26, 8, C_BORDER);
-    gui_draw_text_center(cx, (i32)sh - 39, hint, C_MUTED, 1);
+    /* Terra shell owns the desktop view now (top bar + clock + dock). */
+    (void)card_hover;
 }
 
 /* ---- Shared Window '<' Back Button ---- */
@@ -939,16 +807,38 @@ static void handle_keys(void) {
 
 static void handle_clicks(void) {
     if (!left_pressed || modal != MODAL_NONE) return;
-    if (pt_in(r_p_launcher, mx, my)) {
-        launcher_open = !launcher_open; launcher_sel = 0; launcher_q_len = 0; launcher_q[0] = 0;
-        popover = POP_NONE; needs_redraw = true; return;
+
+    /* Terra shell (top bar + dock) handles desktop actions. */
+    {
+        terra_ctx_t tc = terra_ctx();
+        terra_handle_click(&tc);
+        i32 act = terra_take_action();
+        if (act == TERRA_ACT_LAUNCHER) {
+            launcher_open = !launcher_open; launcher_sel = 0; launcher_q_len = 0; launcher_q[0] = 0;
+            popover = POP_NONE; needs_redraw = true; return;
+        }
+        if (act >= TERRA_ACT_APP_BASE && act < TERRA_ACT_APP_BASE + TERRA_DOCK_APPS) {
+            i32 app = act - TERRA_ACT_APP_BASE;
+            if (app == 0) { set_tab = 0; switch_view(VIEW_SETTINGS); }
+            else if (app == 1) switch_view(VIEW_TERMINAL);
+            else if (app == 2) switch_view(VIEW_DOCS);
+            else if (app == 3) { launcher_open = true; launcher_sel = 0; launcher_q_len = 0; launcher_q[0] = 0; }
+            else if (app == 4) { set_tab = 9; switch_view(VIEW_SETTINGS); }
+            else if (app == 5) { modal = MODAL_SHUTDOWN; }
+            needs_redraw = true; return;
+        }
+        if (act >= TERRA_ACT_WS_BASE && act < TERRA_ACT_WS_BASE + TERRA_WORKSPACES) {
+            i32 ws = act - TERRA_ACT_WS_BASE;
+            if (ws == 0) switch_view(VIEW_WELCOME);
+            /* other workspaces reserved */
+            needs_redraw = true; return;
+        }
+        if (act == TERRA_ACT_NOTIF || act == TERRA_ACT_STATUS || act == TERRA_ACT_WEATHER) {
+            needs_redraw = true; return;
+        }
     }
+
     if (launcher_open) return;
-    if (pt_in(r_p_date, mx, my)) { set_tab = 8; switch_view(VIEW_SETTINGS); return; }
-    if (pt_in(r_p_net, mx, my))  { popover = popover == POP_NET ? POP_NONE : POP_NET; needs_redraw = true; return; }
-    if (pt_in(r_p_bt, mx, my))   { popover = popover == POP_BT ? POP_NONE : POP_BT; needs_redraw = true; return; }
-    if (pt_in(r_p_restart, mx, my)) { popover = POP_NONE; modal = MODAL_RESTART; needs_redraw = true; return; }
-    if (pt_in(r_p_power, mx, my))   { popover = POP_NONE; modal = MODAL_SHUTDOWN; needs_redraw = true; return; }
     if (popover != POP_NONE) { popover = POP_NONE; needs_redraw = true; }
     if (view != VIEW_WELCOME && pt_in(r_win_back, mx, my)) { switch_view(VIEW_WELCOME); return; }
     if (view == VIEW_TERMINAL) {
@@ -956,11 +846,6 @@ static void handle_clicks(void) {
         for (i32 i = 0; i < term_tabs; i++) {
             if (pt_in(r_term_tab[i], mx, my)) { term_active_tab = i; needs_redraw = true; return; }
         }
-    }
-    if (view == VIEW_WELCOME) {
-        if (pt_in(r_cards[0], mx, my)) switch_view(VIEW_SETTINGS);
-        else if (pt_in(r_cards[1], mx, my)) switch_view(VIEW_DOCS);
-        else if (pt_in(r_cards[2], mx, my)) switch_view(VIEW_TERMINAL);
     }
 }
 
@@ -975,6 +860,7 @@ void gui_init(void) {
     view = VIEW_WELCOME; view_anim = 1000;
     enter_anim = animations_on ? 0 : 1000;
     wallpaper_dirty = true;
+    terra_layout_init(sw, sh);
     last_tick = pit_get_ticks();
     last_con_ver = console_buf_get_version();
     needs_redraw = true;
@@ -1034,17 +920,22 @@ void gui_tick(void) {
     if (wallpaper_dirty) rebuild_wallpaper();
     if (!gfx_restore_wallpaper()) rebuild_wallpaper();
 
-    draw_panel();
-    if (view == VIEW_WELCOME) draw_welcome();
-    else {
+    terra_ctx_t tc = terra_ctx();
+    /* Top bar and clock widget (desktop only) */
+    terra_render_shell(&tc);
+
+    if (view != VIEW_WELCOME) {
         rect_t win = get_win_rect(view_anim);
         if (view == VIEW_TERMINAL) draw_terminal(win);
         else if (view == VIEW_DOCS) draw_docs(win);
         else if (view == VIEW_SETTINGS) draw_settings(win);
     }
-    draw_popover();
+
+    terra_render_popover(&tc);
     draw_launcher();
     draw_modal();
+    /* Dock always visible on top */
+    terra_render_dock(&tc);
 
     if (brightness < 100) {
         u32 dim = (u32)((100 - brightness) * 210 / 100);
