@@ -10,7 +10,6 @@
 //! This module provides the extent/refcount/checksum/txg primitives used by the
 //! VFS layer. It is intentionally small and freestanding (no_std, no alloc).
 
-use core::ffi::c_void;
 
 pub const QNUFS_BLOCK: u32 = 4096;
 pub const QNUFS_MAGIC: u32 = 0x514E_5546; /* "QNUF" */

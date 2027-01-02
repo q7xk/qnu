@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <!-- QNU desktop wallpaper reference; native Rust/Zig generator renders the runtime version -->
+  <rect x="0" y="0" width="1920" height="1080" fill="#101114"/>
+  <circle cx="1460" cy="280" r="460" fill="#A5B4FC" fill-opacity="0.10"/>
+  <circle cx="420" cy="880" r="520" fill="#A78BFA" fill-opacity="0.08"/>
+  <circle cx="960" cy="540" r="220" fill="#A5B4FC" fill-opacity="0.05"/>
+</svg>

@@ -41,8 +41,10 @@ extern fn gfx_init() callconv(.c) void;
 extern fn plymouth_init() callconv(.c) void;
 extern fn plymouth_update(percent: u32, status: [*:0]const u8) callconv(.c) void;
 extern fn plymouth_finish() callconv(.c) void;
+extern fn plymouth_tick() callconv(.c) void;
 extern fn gui_init() callconv(.c) void;
 extern fn gui_tick() callconv(.c) void;
+extern fn app_layer_init() callconv(.c) void;
 
 extern fn arch_cpu_init() callconv(.c) void;
 extern fn interrupts_init() callconv(.c) void;
@@ -114,6 +116,7 @@ fn kernelIdle(arg: ?*anyopaque) callconv(.c) void {
             procfs_refresh();
         }
         shell_poll();
+        plymouth_tick();
         gui_tick();
         asm volatile ("hlt");
     }
@@ -180,6 +183,7 @@ pub export fn kmain() callconv(.c) noreturn {
     const hello_msg = "Hello from QNU ramfs\n";
     _ = vfs_write(vfs_lookup("/hello.txt"), 0, hello_msg.ptr, hello_msg.len);
 
+    _ = vfs_mkdir("/bin");
     userland_install();
 
     _ = vfs_mkdir("/dev");
@@ -218,6 +222,7 @@ pub export fn kmain() callconv(.c) noreturn {
     shell_init();
     plymouth_finish();
     gui_init();
+    app_layer_init();
 
     // Hands control to the scheduler; never returns.
     sched_start();

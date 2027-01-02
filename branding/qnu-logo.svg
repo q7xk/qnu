@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- QNU emblem: periwinkle ring with diagonal Q tail -->
+  <circle cx="64" cy="64" r="42" fill="none" stroke="#A5B4FC" stroke-width="18"/>
+  <line x1="70" y1="70" x2="112" y2="112" stroke="#A78BFA" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="14" fill="#A78BFA" fill-opacity="0.35"/>
+</svg>

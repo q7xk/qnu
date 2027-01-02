@@ -7,6 +7,7 @@
 /* ---- Plymouth Boot Splash ---- */
 void plymouth_init(void);
 void plymouth_update(u32 percent, const char *status);
+void plymouth_tick(void);
 void plymouth_finish(void);
 
 /* ---- Graphical UI Lifecycle ---- */

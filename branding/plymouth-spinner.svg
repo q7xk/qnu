@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- 12-segment radial spinner; generator emits rotated animation frames -->
+  <g>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A5B4FC" transform="rotate(0 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A7AFFC" transform="rotate(30 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A9AAFC" transform="rotate(60 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#ABABFC" transform="rotate(90 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#ADACFC" transform="rotate(120 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#AFADFC" transform="rotate(150 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A78BFA" transform="rotate(180 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A48DFB" transform="rotate(210 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#A18FFB" transform="rotate(240 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#9E91FB" transform="rotate(270 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#9B93FC" transform="rotate(300 48 48)"/>
+    <rect x="45" y="4" width="6" height="16" rx="3" fill="#9895FC" transform="rotate(330 48 48)"/>
+  </g>
+</svg>

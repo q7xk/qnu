@@ -3,11 +3,11 @@ use core::ffi::c_void;
 use crate::blk::BlkDev;
 
 const PAGE: usize = 4096;
-const HBA_PxCMD_ST: u32 = 0x0001;
-const HBA_PxCMD_FRE: u32 = 0x0010;
-const HBA_PxCMD_FR: u32 = 0x4000;
-const HBA_PxCMD_CR: u32 = 0x8000;
-const HBA_PxIS_TFES: u32 = 1 << 30;
+const HBA_PX_CMD_ST: u32 = 0x0001;
+const HBA_PX_CMD_FRE: u32 = 0x0010;
+const HBA_PX_CMD_FR: u32 = 0x4000;
+const HBA_PX_CMD_CR: u32 = 0x8000;
+const HBA_PX_IS_TFES: u32 = 1 << 30;
 const ATA_CMD_READ_DMA_EXT: u8 = 0x25;
 const ATA_CMD_WRITE_DMA_EXT: u8 = 0x35;
 
@@ -129,10 +129,10 @@ static mut HHDM: u64 = 0;
 
 unsafe fn stop_port(p: *mut HbaPort) {
     let mut cmd = core::ptr::read_volatile(&(*p).cmd);
-    cmd &= !(HBA_PxCMD_ST | HBA_PxCMD_FRE);
+    cmd &= !(HBA_PX_CMD_ST | HBA_PX_CMD_FRE);
     core::ptr::write_volatile(&mut (*p).cmd, cmd);
     let mut s = 0;
-    while (core::ptr::read_volatile(&(*p).cmd) & (HBA_PxCMD_FR | HBA_PxCMD_CR)) != 0
+    while (core::ptr::read_volatile(&(*p).cmd) & (HBA_PX_CMD_FR | HBA_PX_CMD_CR)) != 0
         && s < 100_000
     {
         s += 1;
@@ -141,11 +141,11 @@ unsafe fn stop_port(p: *mut HbaPort) {
 
 unsafe fn start_port(p: *mut HbaPort) {
     let mut s = 0;
-    while (core::ptr::read_volatile(&(*p).cmd) & HBA_PxCMD_CR) != 0 && s < 100_000 {
+    while (core::ptr::read_volatile(&(*p).cmd) & HBA_PX_CMD_CR) != 0 && s < 100_000 {
         s += 1;
     }
     let mut cmd = core::ptr::read_volatile(&(*p).cmd);
-    cmd |= HBA_PxCMD_FRE | HBA_PxCMD_ST;
+    cmd |= HBA_PX_CMD_FRE | HBA_PX_CMD_ST;
     core::ptr::write_volatile(&mut (*p).cmd, cmd);
 }
 
@@ -200,13 +200,13 @@ unsafe fn ahci_rw(
 
     let mut s = 0;
     while (core::ptr::read_volatile(&(*port).ci) & 1) != 0 && s < 1_000_000 {
-        if (core::ptr::read_volatile(&(*port).is) & HBA_PxIS_TFES) != 0 {
+        if (core::ptr::read_volatile(&(*port).is) & HBA_PX_IS_TFES) != 0 {
             log_write(b"[ahci] task file error\n\0".as_ptr());
             return -1;
         }
         s += 1;
     }
-    if (core::ptr::read_volatile(&(*port).is) & HBA_PxIS_TFES) != 0 {
+    if (core::ptr::read_volatile(&(*port).is) & HBA_PX_IS_TFES) != 0 {
         return -1;
     }
     0

@@ -215,7 +215,7 @@ pub unsafe extern "C" fn panic(msg: *const u8) -> ! {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn qnu_assert(cond: bool, expr: *const u8, file: *const u8, line: i32) {
+pub unsafe extern "C" fn qnu_assert(cond: bool, expr: *const u8, file: *const u8, _line: i32) {
     if cond { return; }
     log_write(b"\n[ASSERT FAILED] \0".as_ptr());
     if !expr.is_null() { log_write(expr); }

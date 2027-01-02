@@ -204,6 +204,11 @@ extern fn vmm_unmap(cr3: u64, virt: u64, pages: u64) callconv(.c) c_int;
 extern fn vmm_protect(cr3: u64, virt: u64, pages: u64, prot: u64) callconv(.c) c_int;
 
 extern fn qnu_user_range_ok(p: ?*const anyopaque, len: u64, need: u64) callconv(.c) bool;
+extern fn app_layer_window_create(x: c_int, y: c_int, w: c_int, h: c_int, title: [*:0]const u8) callconv(.c) c_int;
+extern fn app_layer_window_destroy(id: c_int) callconv(.c) c_int;
+extern fn app_layer_window_present(id: c_int, buf: ?*const anyopaque, count: u64) callconv(.c) c_int;
+extern fn app_layer_event_poll(id: c_int, out: ?*anyopaque, max: u64) callconv(.c) c_int;
+extern fn app_layer_window_info(out_w: ?*u32, out_h: ?*u32, out_bpp: ?*u32) callconv(.c) c_int;
 
 extern fn vfs_lookup(path: [*:0]const u8) callconv(.c) ?*VfsNode;
 extern fn vfs_create(path: [*:0]const u8, node_type: u32) callconv(.c) ?*VfsNode;
@@ -1139,6 +1144,40 @@ pub export fn syscall_dispatch(n: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u
             const n_bytes = random_bytes(@ptrFromInt(a1), @intCast(len));
             qnuClac();
             return @intCast(n_bytes);
+        },
+        // ---- Native QNU application layer ABI (Qt QPA / KWin backend) ----
+        500 => { // qnu_window_create(x, y, w, h, title)
+            var title: [64]u8 = undefined;
+            if (userPath(maybe_cur, a5, &title, title.len) != 0) return -14;
+            return app_layer_window_create(@bitCast(@as(u32, @truncate(a1))),
+                @bitCast(@as(u32, @truncate(a2))),
+                @bitCast(@as(u32, @truncate(a3))),
+                @bitCast(@as(u32, @truncate(a4))), @ptrCast(&title));
+        },
+        501 => { // qnu_window_destroy(id)
+            return app_layer_window_destroy(@bitCast(@as(u32, @truncate(a1))));
+        },
+        502 => { // qnu_window_present(id, argb_buf, pixel_count)
+            const count = a3;
+            if (!userRangeWriteOk(@ptrFromInt(a2), count * 4)) return -14;
+            return app_layer_window_present(@bitCast(@as(u32, @truncate(a1))),
+                @ptrFromInt(a2), count);
+        },
+        503 => { // qnu_event_poll(id, out_events, max_events)
+            const max = a3;
+            if (max == 0 or max > 64) return -22;
+            if (!userRangeWriteOk(@ptrFromInt(a2), max * 20)) return -14;
+            return app_layer_event_poll(@bitCast(@as(u32, @truncate(a1))),
+                @ptrFromInt(a2), max);
+        },
+        504 => { // qnu_display_info(out_w, out_h, out_bpp)
+            const pw: ?*u32 = if (a1 != 0) @ptrFromInt(a1) else null;
+            const ph: ?*u32 = if (a2 != 0) @ptrFromInt(a2) else null;
+            const pb: ?*u32 = if (a3 != 0) @ptrFromInt(a3) else null;
+            if (pw != null and !userRangeWriteOk(pw, 4)) return -14;
+            if (ph != null and !userRangeWriteOk(ph, 4)) return -14;
+            if (pb != null and !userRangeWriteOk(pb, 4)) return -14;
+            return app_layer_window_info(pw, ph, pb);
         },
         else => return -38, // -ENOSYS
     }

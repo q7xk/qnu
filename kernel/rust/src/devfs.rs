@@ -3,7 +3,7 @@ use crate::dmesg::{dmesg_read, dmesg_write};
 use crate::gfx::{gfx_get_fb, GfxFb};
 use crate::random::random_u64;
 use crate::rtc::{rtc_read_time, RtcTime};
-use crate::vfs::{vfs_create, vfs_lookup, VfsNode, VFS_DEV, VFS_DIR, VFS_FILE};
+use crate::vfs::{vfs_create, vfs_lookup, VFS_DEV, VFS_DIR, VFS_FILE};
 
 const MAX_DEVS: usize = 12;
 

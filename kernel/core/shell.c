@@ -162,6 +162,9 @@ void shell_init(void) {
 #ifdef QNU_TEST_ABI
     run_cmd("exec /bin/testabi");
 #endif
+#ifdef QNU_TEST_APPDEMO
+    run_cmd("exec /bin/qnu_appdemo");
+#endif
 }
 void shell_input_char(char c) {
     if(!ready) return; if(c=='\r') c='\n';

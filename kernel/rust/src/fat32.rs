@@ -372,7 +372,7 @@ pub unsafe extern "C" fn fat32_fsck(blk: *const u8, first_lba: u64) -> i32 {
             errors += 1;
             break;
         }
-        let mut dir = vec_zero(f.spc as usize * 512);
+        let dir = vec_zero(f.spc as usize * 512);
         if dir.is_null() || f.read_cluster(clus, dir) < 0 {
             if !dir.is_null() {
                 kfree(dir);

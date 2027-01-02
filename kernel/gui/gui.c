@@ -5,6 +5,7 @@
 //   Text Main:    #F3F4F6   Text Muted:   #9296A3
 #include <qnu/gui.h>
 #include <qnu/gfx.h>
+#include <qnu/app_layer.h>
 #include <qnu/console.h>
 #include <qnu/rtc.h>
 #include <qnu/pci.h>
@@ -879,6 +880,7 @@ static void handle_keys(void) {
     u32 k;
     while ((k = kbd_pop_key()) != 0) {
         needs_redraw = true;
+        if (app_layer_window_count() > 0) app_layer_inject_key(k);
         if (modal != MODAL_NONE) {
             if (k == 27) modal = MODAL_NONE;
             else if (k == '\n' || k == '\r') { if (modal == MODAL_SHUTDOWN) acpi_shutdown(); else acpi_reboot(); }
@@ -998,6 +1000,14 @@ void gui_tick(void) {
     left_pressed = left_down && ((prev_btn & 1) == 0);
     left_released = !left_down && ((prev_btn & 1) != 0);
     prev_btn = btn;
+
+    if (app_layer_window_count() > 0) {
+        app_layer_inject_mouse(mx, my, btn);
+        app_layer_compose();
+        gui_draw_cursor(mx, my);
+        gfx_swap();
+        return;
+    }
 
     if (mx != prev_mx || my != prev_my || left_pressed || left_released || mouse_take_moved()) {
         prev_mx = mx; prev_my = my; needs_redraw = true;

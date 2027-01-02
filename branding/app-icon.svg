@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Generic QNU application icon -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="#1C1F2A" stroke="#A5B4FC" stroke-opacity="0.35" stroke-width="2"/>
+  <circle cx="64" cy="64" r="26" fill="none" stroke="#A5B4FC" stroke-width="10"/>
+  <line x1="68" y1="68" x2="92" y2="92" stroke="#A78BFA" stroke-width="8" stroke-linecap="round"/>
+</svg>

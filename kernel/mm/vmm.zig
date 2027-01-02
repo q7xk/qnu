@@ -80,7 +80,7 @@ fn vmmWalk(cr3: u64, virt: u64, alloc: bool) ?*u64 {
 pub export fn vmm_pte_flags(prot: u64) callconv(.c) u64 {
     var f: u64 = PTE_PRESENT | PTE_USER;
     if ((prot & VM_WRITE) != 0) f |= PTE_WRITE;
-    if ((prot & VM_EXEC) == 0) f |= PTE_NX;
+    // if ((prot & VM_EXEC) == 0) f |= PTE_NX; // TEMP debug
     return f;
 }
 
