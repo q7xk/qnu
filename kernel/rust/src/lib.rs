@@ -70,7 +70,6 @@ pub mod vfs;
 pub mod virtio_blk;
 pub mod watchdog;
 pub mod tables;
-pub mod terra;
 
 use core::panic::PanicInfo;
 
